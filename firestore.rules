@@ -1,0 +1,82 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function profile() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    function admin() {
+      return signedIn() && exists(profile()) && active() && administratorRole(get(profile()).data.get('role', ''));
+    }
+    function administratorRole(role) {
+      return role is string && role.matches('(?i)^\\s*admin\\s*$');
+    }
+    function active() {
+      return signedIn() && (!exists(profile()) || get(profile()).data.get('active', true) == true);
+    }
+    function student(uid) {
+      let path = /databases/$(database)/documents/users/$(uid);
+      return exists(path) && !administratorRole(get(path).data.get('role', ''));
+    }
+    function live(courseId) {
+      let course = get(/databases/$(database)/documents/courses/$(courseId)).data;
+      return course.active == true && course.published == true && course.get('deleted', false) == false;
+    }
+    function assigned(courseId) {
+      let path = /databases/$(database)/documents/users/$(request.auth.uid)/enrollments/$(courseId);
+      return active() && exists(path) && live(courseId) &&
+        get(path).data.get('active', true) == true &&
+        (get(path).data.get('expiresAt', null) == null ||
+          (get(path).data.expiresAt is timestamp && get(path).data.expiresAt > request.time));
+    }
+    match /users/{uid} {
+      allow get: if admin() || (signedIn() && request.auth.uid == uid);
+      allow list: if admin();
+      allow create: if signedIn() && request.auth.uid == uid &&
+        request.resource.data.keys().hasOnly(['email', 'role']) &&
+        request.resource.data.role == 'student' &&
+        request.resource.data.email == request.auth.token.email;
+      allow update: if admin() && student(uid) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']) &&
+        request.resource.data.active is bool;
+      match /enrollments/{courseId} {
+        allow read: if admin() || (active() && request.auth.uid == uid);
+        function validAssignment() {
+          return admin() && student(uid) &&
+          exists(/databases/$(database)/documents/courses/$(courseId)) &&
+          get(/databases/$(database)/documents/courses/$(courseId)).data.get('deleted', false) == false &&
+          request.resource.data.get('active', true) == true &&
+          request.resource.data.updatedAt == request.time &&
+          (request.resource.data.expiresAt == null ||
+            (request.resource.data.expiresAt is timestamp && request.resource.data.expiresAt > request.time));
+        }
+        allow create: if validAssignment() &&
+          request.resource.data.keys().hasOnly(['expiresAt', 'updatedAt', 'active']);
+        allow update: if validAssignment() &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['expiresAt', 'updatedAt', 'active']);
+        allow delete: if admin() && student(uid);
+      }
+    }
+    match /courses/{courseId} {
+      allow read: if admin() || (active() &&
+        resource.data.published == true && resource.data.active == true);
+      allow create, update, delete: if admin();
+      match /lessons/{lessonId} {
+        allow read: if admin() || (assigned(courseId) && resource.data.published == true);
+        allow write: if admin();
+      }
+      match /notes/{noteId} {
+        allow read: if admin() || (assigned(courseId) &&
+          (resource.data.lessonId == '' ||
+            get(/databases/$(database)/documents/courses/$(courseId)/lessons/$(resource.data.lessonId)).data.published == true));
+        allow write: if admin();
+      }
+    }
+    match /announcements/{id} {
+      allow read: if admin() || (active() && resource.data.published == true);
+      allow write: if admin();
+    }
+  }
+}

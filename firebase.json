@@ -1,0 +1,25 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "ac-repairing-academy",
+          "appId": "1:60650992409:android:c3c7d3d5d1e7d942a38b88",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "ac-repairing-academy",
+          "configurations": {
+            "android": "1:60650992409:android:c3c7d3d5d1e7d942a38b88"
+          }
+        }
+      }
+    }
+  },
+  "firestore": { "rules": "firestore.rules" },
+  "storage": { "rules": "storage.rules" },
+  "functions": { "source": "functions" },
+  "emulators": { "auth": { "host": "127.0.0.1", "port": 9099 } }
+}
