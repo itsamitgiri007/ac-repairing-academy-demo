@@ -1,5 +1,14 @@
 part of '../main.dart';
 
+// Admin screens: dashboard, courses -> lessons (video) / notes (PDF), students.
+// Every write goes through the Go API; files upload straight to R2.
+
+Future<AcademyData> _admin(String method, String path, [Object? body]) async {
+  final out = await Api.instance.call(method, path, body: body);
+  if (method != 'GET') Api.instance.contentVersion.value++;
+  return out;
+}
+
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
   @override
@@ -7,68 +16,28 @@ class AdminDashboardScreen extends StatefulWidget {
 }
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
-  late final _courses =
-      FirebaseFirestore.instance.collection('courses').snapshots();
-  late Future<List<AcademyData>> _students = _loadStudents();
-  late Future<int?> _lessons = _countLessons();
+  late Future<AcademyData> _stats = _load();
 
-  Future<int?> _countLessons() async {
-    final db = FirebaseFirestore.instance;
-    final courses = await db
-        .collection('courses')
-        .get(const GetOptions(source: Source.server));
-    final counts = await Future.wait(courses.docs
-        .where((doc) => doc.data()['deleted'] != true)
-        .map((doc) async =>
-            (await doc.reference.collection('lessons').count().get()).count ??
-            (throw const AcademyException(
-                'Firestore returned no lesson count.'))));
-    return counts.fold<int>(
-        0, (totalLessons, courseLessons) => totalLessons + courseLessons);
-  }
+  Future<AcademyData> _load() => Api.instance.call('GET', '/api/v1/admin/stats');
 
-  Future<List<AcademyData>> _loadStudents() async {
-    final students = <AcademyData>[];
-    String? page;
-    do {
-      final result =
-          await AcademyService.request('students', {'pageToken': page});
-      students.addAll(records(result, 'students'));
-      page = result['nextPage'] as String?;
-    } while (page != null && mounted);
-    return students;
-  }
+  void _refresh() => setState(() => _stats = _load());
 
-  void _refresh() => setState(() {
-        _students = _loadStudents();
-        _lessons = _countLessons();
-      });
-
-  Widget _metric(String title, String value, IconData icon, Widget page) =>
-      Card(
+  Widget _metric(String title, Object? value, IconData icon, Widget page) => Card(
         child: InkWell(
-            onTap: () => _openPage(page),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, color: blue),
-                  const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(value,
-                          style: const TextStyle(
-                              fontSize: 21,
-                              fontWeight: FontWeight.bold,
-                              color: navy)),
-                      Text(title),
-                    ],
-                  ),
-                ],
-              ),
-            )),
+          onTap: () => _openPage(page),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, color: blue),
+              const SizedBox(width: 8),
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${value ?? '—'}',
+                    style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold, color: navy)),
+                Text(title),
+              ]),
+            ]),
+          ),
+        ),
       );
 
   @override
@@ -79,89 +48,43 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             Row(children: [
               const Expanded(
                   child: Text('Admin dashboard',
-                      style: TextStyle(
-                          fontSize: 25,
-                          fontWeight: FontWeight.w800,
-                          color: navy))),
-              IconButton(
-                  tooltip: 'Refresh dashboard',
-                  onPressed: _refresh,
-                  icon: const Icon(Icons.refresh)),
+                      style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: navy))),
+              IconButton(tooltip: 'Refresh dashboard', onPressed: _refresh, icon: const Icon(Icons.refresh)),
             ]),
-            StreamBuilder<QuerySnapshot<AcademyData>>(
-              stream: _courses,
-              builder: (_, snapshot) => FutureBuilder<int?>(
-                future: _lessons,
-                builder: (_, lessons) => FutureBuilder<List<AcademyData>>(
-                  future: _students,
-                  builder: (_, students) {
-                    final roster = students.data;
-                    final active = roster
-                        ?.where((student) => student['active'] == true)
-                        .length;
-                    return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(spacing: 6, children: [
-                            _metric(
-                                'Courses',
-                                snapshot.data?.docs
-                                        .where((doc) =>
-                                            doc.data()['deleted'] != true)
-                                        .length
-                                        .toString() ??
-                                    '—',
-                                Icons.menu_book,
-                                const _AdminCourses()),
-                            _metric(
-                                'Lessons',
-                                lessons.data?.toString() ?? '—',
-                                Icons.play_circle_outline,
-                                const _AdminCourses(lessonsOnly: true)),
-                            _metric(
-                                'Students',
-                                roster?.length.toString() ?? '—',
-                                Icons.people_outline,
-                                _AdminStudents(load: _loadStudents)),
-                            _metric(
-                                'Active',
-                                active?.toString() ?? '—',
-                                Icons.person_outline,
-                                _AdminStudents(
-                                    load: _loadStudents, activeOnly: true)),
-                            _metric(
-                                'Inactive',
-                                roster == null
-                                    ? '—'
-                                    : (roster.length - active!).toString(),
-                                Icons.person_off_outlined,
-                                _AdminStudents(
-                                    load: _loadStudents, activeOnly: false)),
-                          ]),
-                          if (snapshot.hasError)
-                            Text('Courses: ${adminDiagnostic(snapshot.error)}'),
-                          if (lessons.hasError)
-                            Text('Lessons: ${adminDiagnostic(lessons.error)}'),
-                          if (students.hasError)
-                            Text(
-                                'Students: ${adminDiagnostic(students.error)}'),
-                        ]);
-                  },
-                ),
-              ),
+            FutureBuilder<AcademyData>(
+              future: _stats,
+              builder: (_, snap) {
+                final s = snap.data ?? const {};
+                return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Wrap(spacing: 6, children: [
+                    _metric('Courses', s['courses'], Icons.menu_book, const _AdminCourses()),
+                    _metric('Lessons', s['lessons'], Icons.play_circle_outline,
+                        const _AdminCourses(pickForLessons: true)),
+                    _metric('Students', s['students'], Icons.people_outline, const _AdminStudents()),
+                    _metric('Active', s['activeStudents'], Icons.person_outline,
+                        const _AdminStudents(activeOnly: true)),
+                    _metric('Inactive', s['inactiveStudents'], Icons.person_off_outlined,
+                        const _AdminStudents(activeOnly: false)),
+                  ]),
+                  if (snap.hasError) Text(adminDiagnostic(snap.error)),
+                ]);
+              },
             ),
             const SizedBox(height: 18),
-            _link('Courses, videos and PDF notes', Icons.video_library_outlined,
-                const _AdminCourses()),
-            _link('Students and enrolments', Icons.groups_outlined,
-                _AdminStudents(load: _loadStudents)),
+            _link('Courses, videos and PDF notes', Icons.video_library_outlined, const _AdminCourses()),
+            _link('Students and enrolments', Icons.groups_outlined, const _AdminStudents()),
+            const SizedBox(height: 10),
+            const Text(
+              'Tip: large uploads and app releases are easier from the web portal: '
+              '$apiBaseUrl/admin/',
+              style: TextStyle(color: blueGrey, fontSize: 12),
+            ),
           ],
         ),
       );
 
   Future<void> _openPage(Widget page) async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => page));
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
     if (mounted) _refresh();
   }
 
@@ -175,32 +98,48 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       );
 }
 
+// ---------------------------------------------------------------- forms ----
+
 class _Field {
   final String key, name;
   final bool required, number;
   final int lines;
-  final String? prefix, sample;
   final Map<String, String>? choices;
   const _Field(this.key, this.name,
-      {this.required = true,
-      this.number = false,
-      this.lines = 1,
-      this.prefix,
-      this.sample,
-      this.choices});
+      {this.required = true, this.number = false, this.lines = 1, this.choices});
 }
 
-Future<AcademyData?> _editRecord(
-  BuildContext context,
-  String title,
-  List<_Field> fields,
-  Map<String, String> switches,
-  AcademyData initial,
-) =>
-    showDialog<AcademyData>(
+/// What a file field accepts. [kind] is the backend upload kind.
+class _FileSpec {
+  final String label, kind;
+  final List<String> extensions;
+  const _FileSpec(this.label, this.kind, this.extensions);
+}
+
+const _videoSpec = _FileSpec('Video (MP4, up to 200 MB)', 'video', ['mp4', 'webm', 'mov', 'mkv']);
+const _pdfSpec = _FileSpec('PDF file (up to 25 MB)', 'pdf', ['pdf']);
+const _imageSpec = _FileSpec('Thumbnail image (JPG/PNG, up to 5 MB)', 'image', ['jpg', 'jpeg', 'png', 'webp']);
+
+const _contentTypes = {
+  'mp4': 'video/mp4', 'webm': 'video/webm', 'mov': 'video/quicktime', 'mkv': 'video/x-matroska',
+  'pdf': 'application/pdf', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png',
+  'webp': 'image/webp', 'apk': 'application/vnd.android.package-archive',
+};
+
+class _FormResult {
+  final AcademyData data;
+  final File? file;
+  const _FormResult(this.data, this.file);
+}
+
+Future<_FormResult?> _editRecord(BuildContext context, String title, List<_Field> fields,
+        Map<String, String> switches, AcademyData initial,
+        {_FileSpec? file, bool fileRequired = false, String? currentFile}) =>
+    showDialog<_FormResult>(
       context: context,
       builder: (_) => _RecordForm(
-          title: title, fields: fields, switches: switches, initial: initial),
+          title: title, fields: fields, switches: switches, initial: initial,
+          file: file, fileRequired: fileRequired, currentFile: currentFile),
     );
 
 class _RecordForm extends StatefulWidget {
@@ -208,11 +147,12 @@ class _RecordForm extends StatefulWidget {
   final List<_Field> fields;
   final Map<String, String> switches;
   final AcademyData initial;
+  final _FileSpec? file;
+  final bool fileRequired;
+  final String? currentFile;
   const _RecordForm(
-      {required this.title,
-      required this.fields,
-      required this.switches,
-      required this.initial});
+      {required this.title, required this.fields, required this.switches, required this.initial,
+      this.file, this.fileRequired = false, this.currentFile});
   @override
   State<_RecordForm> createState() => _RecordFormState();
 }
@@ -220,12 +160,11 @@ class _RecordForm extends StatefulWidget {
 class _RecordFormState extends State<_RecordForm> {
   final _key = GlobalKey<FormState>();
   late final _text = {
-    for (final field in widget.fields)
-      field.key: TextEditingController(text: label(widget.initial, field.key))
+    for (final field in widget.fields) field.key: TextEditingController(text: label(widget.initial, field.key))
   };
-  late final _values = {
-    for (final key in widget.switches.keys) key: widget.initial[key] == true
-  };
+  late final _values = {for (final key in widget.switches.keys) key: widget.initial[key] == true};
+  File? _picked;
+  String? _fileError;
 
   @override
   void dispose() {
@@ -237,37 +176,24 @@ class _RecordFormState extends State<_RecordForm> {
 
   String? _validate(_Field field, String? input) {
     final value = input?.trim() ?? '';
-    if (value.isEmpty) {
-      return field.required ? 'Enter ${field.name.toLowerCase()}.' : null;
-    }
-    if (field.number &&
-        (int.tryParse(value) == null ||
-            int.parse(value) < 0 ||
-            int.parse(value) > 100000)) {
+    if (value.isEmpty) return field.required ? 'Enter ${field.name.toLowerCase()}.' : null;
+    if (field.number && (int.tryParse(value) == null || int.parse(value) < 0 || int.parse(value) > 100000)) {
       return 'Enter a whole number from 0 to 100,000.';
     }
-    if (field.key == 'mediaUrl') {
-      return validLessonSource(value, pdf: field.sample == samplePdf)
-          ? null
-          : 'Enter a direct HTTPS file link or select the sample.';
-    }
-    if (field.prefix == 'https://') {
-      final uri = Uri.tryParse(value);
-      if (uri == null ||
-          uri.scheme != 'https' ||
-          uri.host.isEmpty ||
-          uri.userInfo.isNotEmpty) {
-        return 'Enter a public HTTPS image URL.';
-      }
-    } else if (field.prefix != null &&
-        (!value.startsWith(field.prefix!) ||
-            value.contains('\\') ||
-            value
-                .split('/')
-                .any((part) => part.isEmpty || part == '.' || part == '..'))) {
-      return 'Enter a private object key starting with ${field.prefix}.';
-    }
     return null;
+  }
+
+  Future<void> _pick() async {
+    final spec = widget.file!;
+    final picked = await FilePicker.pickFile(
+        type: FileType.custom, allowedExtensions: spec.extensions);
+    final path = picked?.path;
+    if (path != null) {
+      setState(() {
+        _picked = File(path);
+        _fileError = null;
+      });
+    }
   }
 
   @override
@@ -284,76 +210,73 @@ class _RecordFormState extends State<_RecordForm> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: field.choices != null
                         ? DropdownButtonFormField<String>(
-                            initialValue: field.choices!
-                                    .containsKey(_text[field.key]!.text)
+                            initialValue: field.choices!.containsKey(_text[field.key]!.text)
                                 ? _text[field.key]!.text
-                                : null,
+                                : field.choices!.keys.first,
                             isExpanded: true,
                             decoration: InputDecoration(labelText: field.name),
                             items: [
                               for (final choice in field.choices!.entries)
                                 DropdownMenuItem(
                                     value: choice.key,
-                                    child: Text(choice.value,
-                                        overflow: TextOverflow.ellipsis)),
+                                    child: Text(choice.value, overflow: TextOverflow.ellipsis)),
                             ],
-                            onChanged: (value) =>
-                                _text[field.key]!.text = value ?? '',
+                            onChanged: (value) => _text[field.key]!.text = value ?? '',
                           )
                         : TextFormField(
                             controller: _text[field.key],
-                            decoration: InputDecoration(
-                              labelText: field.name,
-                              helperText: field.sample == null
-                                  ? null
-                                  : 'Paste an HTTPS link or tap the file icon.',
-                              suffixIcon: field.sample == null
-                                  ? null
-                                  : IconButton(
-                                      tooltip: field.sample == samplePdf
-                                          ? 'Use sample PDF'
-                                          : 'Use sample video',
-                                      icon: const Icon(
-                                          Icons.insert_drive_file_outlined),
-                                      onPressed: () {
-                                        _text[field.key]!.text = field.sample!;
-                                      },
-                                    ),
-                            ),
-                            keyboardType: field.number
-                                ? TextInputType.number
-                                : TextInputType.text,
+                            decoration: InputDecoration(labelText: field.name),
+                            keyboardType: field.number ? TextInputType.number : TextInputType.text,
                             maxLines: field.lines,
-                            maxLength: field.lines > 1 ? 4000 : 600,
+                            maxLength: field.lines > 1 ? 4000 : 160,
                             validator: (value) => _validate(field, value),
                           ),
+                  ),
+                if (widget.file != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.attach_file, color: blue),
+                    title: Text(widget.file!.label),
+                    subtitle: Text(
+                      _fileError ??
+                          (_picked != null
+                              ? _picked!.uri.pathSegments.last
+                              : widget.currentFile != null
+                                  ? 'Current: ${widget.currentFile} (pick to replace)'
+                                  : 'No file chosen'),
+                      style: TextStyle(color: _fileError != null ? Colors.red : null),
+                    ),
+                    trailing: OutlinedButton(onPressed: _pick, child: const Text('Choose')),
                   ),
                 for (final entry in widget.switches.entries)
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(entry.value),
                     value: _values[entry.key]!,
-                    onChanged: (value) =>
-                        setState(() => _values[entry.key] = value),
+                    onChanged: (value) => setState(() => _values[entry.key] = value),
                   ),
               ]),
             ),
           ),
         ),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           FilledButton(
             onPressed: () {
               if (!_key.currentState!.validate()) return;
-              Navigator.pop(context, <String, dynamic>{
-                ..._values,
-                for (final field in widget.fields)
-                  field.key: field.number
-                      ? int.parse(_text[field.key]!.text.trim())
-                      : _text[field.key]!.text.trim(),
-              });
+              if (widget.fileRequired && _picked == null && widget.currentFile == null) {
+                setState(() => _fileError = 'Choose a file.');
+                return;
+              }
+              Navigator.pop(
+                  context,
+                  _FormResult({
+                    ..._values,
+                    for (final field in widget.fields)
+                      field.key: field.number
+                          ? int.parse(_text[field.key]!.text.trim())
+                          : _text[field.key]!.text.trim(),
+                  }, _picked));
             },
             child: const Text('Save'),
           ),
@@ -361,291 +284,400 @@ class _RecordFormState extends State<_RecordForm> {
       );
 }
 
-class _AdminCourses extends StatelessWidget {
-  final bool lessonsOnly;
-  const _AdminCourses({this.lessonsOnly = false});
-  @override
-  Widget build(BuildContext context) => _AdminRecords(
-        title: lessonsOnly ? 'Choose a course for lessons' : 'Manage courses',
-        selectionOnly: lessonsOnly,
-        collection: FirebaseFirestore.instance.collection('courses'),
-        fields: const [
-          _Field('title', 'Course title'),
-          _Field('subtitle', 'Description', lines: 3),
-          _Field('duration', 'Duration'),
-          _Field('order', 'Display order', number: true),
-          _Field('thumbnailUrl', 'Thumbnail image URL',
-              required: false, prefix: 'https://'),
-        ],
-        defaults: const {'order': 0, 'active': true, 'published': false},
-        switches: const {'published': 'Published', 'active': 'Active'},
-        archive: true,
-        open: (context, course) => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-              builder: (_) => _AdminCourseContent(
-                  course: course, lessonsOnly: lessonsOnly)),
+/// Uploads [file] with a blocking progress dialog. Returns the upload id.
+Future<String?> _uploadWithProgress(BuildContext context, File file, String kind) async {
+  final ext = file.path.split('.').last.toLowerCase();
+  final type = _contentTypes[ext];
+  if (type == null) {
+    showAcademyError(context, const AcademyException('This file type is not supported.'));
+    return null;
+  }
+  final progress = ValueNotifier<double>(0);
+  var cancelled = false;
+  final navigator = Navigator.of(context);
+  unawaited(showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => PopScope(
+      canPop: false,
+      child: AlertDialog(
+        title: const Text('Uploading…'),
+        content: ValueListenableBuilder<double>(
+          valueListenable: progress,
+          builder: (_, p, __) => Column(mainAxisSize: MainAxisSize.min, children: [
+            LinearProgressIndicator(value: p),
+            const SizedBox(height: 10),
+            Text('${(p * 100).toStringAsFixed(0)}% · ${file.uri.pathSegments.last}'),
+            const SizedBox(height: 6),
+            const Text('Keep the app open until the upload finishes.',
+                style: TextStyle(color: blueGrey, fontSize: 12)),
+          ]),
         ),
-      );
+        actions: [TextButton(onPressed: () => cancelled = true, child: const Text('Cancel'))],
+      ),
+    ),
+  ));
+  try {
+    return await Api.instance.upload(file, kind, type,
+        onProgress: (p) => progress.value = p, cancelled: () => cancelled);
+  } catch (error) {
+    if (context.mounted) showAcademyError(context, error);
+    return null;
+  } finally {
+    navigator.pop();
+  }
 }
 
-class _AdminCourseContent extends StatelessWidget {
-  final QueryDocumentSnapshot<AcademyData> course;
-  final bool lessonsOnly;
-  const _AdminCourseContent({required this.course, this.lessonsOnly = false});
+// -------------------------------------------------------------- courses ----
 
-  Future<void> _openNotes(BuildContext context) async {
-    try {
-      final snapshot = await course.reference
-          .collection('lessons')
-          .get(_SparkAcademy.server);
-      if (!context.mounted) return;
-      final choices = {
-        '': 'Course-wide note',
-        for (final doc in snapshot.docs)
-          doc.id: label(doc.data(), 'title', 'Untitled lesson'),
-      };
-      await Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => _AdminRecords(
-                title: 'PDF notes',
-                collection: course.reference.collection('notes'),
-                fields: [
-                  const _Field('title', 'PDF title'),
-                  const _Field('description', 'Description',
-                      required: false, lines: 3),
-                  _Field('lessonId', 'Linked lesson',
-                      required: false, choices: choices),
-                  const _Field('mediaUrl', 'PDF source', sample: samplePdf),
-                ],
-                validate: (data) async {
-                  final id = label(data, 'lessonId');
-                  if (id.isNotEmpty &&
-                      !(await course.reference
-                              .collection('lessons')
-                              .doc(id)
-                              .get(_SparkAcademy.server))
-                          .exists) {
-                    throw const AcademyException(
-                        'Choose a lesson belonging to this course.');
-                  }
-                },
-              )));
-    } catch (error) {
-      if (context.mounted) {
-        showAcademyError(context, AcademyException(adminDiagnostic(error)));
-      }
-    }
-  }
-
-  Widget _lessons() => _AdminRecords(
-        title: 'Lessons and videos',
-        collection: course.reference.collection('lessons'),
-        fields: const [
-          _Field('title', 'Lesson title'),
-          _Field('description', 'Description', required: false, lines: 3),
-          _Field('duration', 'Duration'),
-          _Field('order', 'Display order', number: true),
-          _Field('mediaUrl', 'video source', sample: sampleVideo),
-        ],
-        defaults: const {'order': 0, 'published': false, 'preview': false},
-        switches: const {'published': 'Published'},
-      );
+class _AdminCourses extends StatefulWidget {
+  final bool pickForLessons;
+  const _AdminCourses({this.pickForLessons = false});
   @override
-  Widget build(BuildContext context) => lessonsOnly
-      ? _lessons()
-      : Scaffold(
-          appBar: AppBar(
-              title: Text(label(course.data(), 'title', 'Course content'))),
-          body: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              Card(
-                  child: ListTile(
-                title: const Text('Lessons and videos'),
-                leading: const Icon(Icons.video_library_outlined),
-                onTap: () => Navigator.of(context)
-                    .push(MaterialPageRoute<void>(builder: (_) => _lessons())),
-              )),
-              Card(
-                  child: ListTile(
-                title: const Text('PDF notes'),
-                leading: const Icon(Icons.picture_as_pdf_outlined),
-                onTap: () => _openNotes(context),
-              )),
-            ],
-          ),
-        );
+  State<_AdminCourses> createState() => _AdminCoursesState();
 }
 
-class _AdminRecords extends StatelessWidget {
-  final String title;
-  final CollectionReference<AcademyData> collection;
-  final List<_Field> fields;
-  final Map<String, String> switches;
-  final AcademyData defaults;
-  final bool archive, selectionOnly;
-  final void Function(BuildContext, QueryDocumentSnapshot<AcademyData>)? open;
-  final Future<void> Function(AcademyData)? validate;
-  const _AdminRecords({
-    required this.title,
-    required this.collection,
-    required this.fields,
-    this.switches = const {},
-    this.defaults = const {},
-    this.archive = false,
-    this.selectionOnly = false,
-    this.open,
-    this.validate,
-  });
+class _AdminCoursesState extends State<_AdminCourses> {
+  late Future<AcademyData> _courses = _load();
+  Future<AcademyData> _load() => Api.instance.call('GET', '/api/v1/courses');
+  void _reload() => setState(() => _courses = _load());
 
-  Future<void> _write(void Function(WriteBatch) change) async {
-    final batch = FirebaseFirestore.instance.batch();
-    change(batch);
-    final course = collection.parent;
-    if (collection.id == 'lessons' && course != null) {
-      batch.update(course, {'lessonsUpdatedAt': FieldValue.serverTimestamp()});
-    }
-    await batch.commit();
-  }
+  static const _fields = [
+    _Field('title', 'Course title'),
+    _Field('subtitle', 'Short description', required: false, lines: 3),
+    _Field('duration', 'Duration (e.g. 6 weeks)', required: false),
+    _Field('order', 'Display order', number: true),
+  ];
 
-  Future<void> _edit(BuildContext context,
-      [QueryDocumentSnapshot<AcademyData>? doc]) async {
-    final data = await _editRecord(
-        context, doc == null ? 'Add item' : 'Edit item', fields, switches, {
-      ...defaults,
-      if (doc != null) ...doc.data(),
-    });
-    if (data == null || !context.mounted) return;
+  Future<void> _edit([AcademyData? course]) async {
+    final result = await _editRecord(
+      context, course == null ? 'Add course' : 'Edit course', _fields,
+      const {'published': 'Published (visible to enrolled students)', 'active': 'Active'},
+      course ?? const {'order': 0, 'active': true, 'published': false},
+      file: _imageSpec,
+      currentFile: course?['thumbnailUrl'] != null ? 'thumbnail' : null,
+    );
+    if (result == null || !mounted) return;
     try {
-      if (!await _hasAdminRole(
-          options: const GetOptions(source: Source.server))) {
-        throw const AcademyException(
-            'Administrator access could not be verified.');
+      final body = {...result.data};
+      if (result.file != null) {
+        final id = await _uploadWithProgress(context, result.file!, 'image');
+        if (id == null) return;
+        body['thumbnailUploadId'] = id;
       }
-      await validate?.call(data);
-      if (doc == null) {
-        await _write((batch) => batch.set(collection.doc(),
-            {...data, 'createdAt': FieldValue.serverTimestamp()}));
+      if (course == null) {
+        await _admin('POST', '/api/v1/admin/courses', body);
       } else {
-        await _write((batch) => batch.update(doc.reference, data));
+        await _admin('PATCH', '/api/v1/admin/courses/${course['id']}', body);
       }
+      _reload();
     } catch (error) {
-      if (context.mounted) {
-        showAcademyError(context, AcademyException(adminDiagnostic(error)));
-      }
+      if (mounted) showAcademyError(context, error);
     }
   }
 
-  Future<void> _delete(
-      BuildContext context, QueryDocumentSnapshot<AcademyData> doc) async {
-    final name = label(doc.data(), 'title', 'this item');
-    if (!await confirmAcademyAction(
-        context,
-        'Delete item?',
-        archive
-            ? '“$name” will be removed from the catalogue. Its history is retained.'
-            : '“$name” will be removed. This cannot be undone.')) {
+  Future<void> _archive(AcademyData course) async {
+    if (!await confirmAcademyAction(context, 'Archive course?',
+        '“${label(course, 'title')}” will be hidden from everyone. Its lessons and notes are kept.')) {
       return;
     }
     try {
-      if (!await _hasAdminRole(
-          options: const GetOptions(source: Source.server))) {
-        throw const AcademyException(
-            'Administrator access could not be verified.');
-      }
-      if (archive) {
-        await doc.reference
-            .update({'deleted': true, 'active': false, 'published': false});
-      } else {
-        await _write((batch) => batch.delete(doc.reference));
-      }
+      await _admin('DELETE', '/api/v1/admin/courses/${course['id']}');
+      _reload();
     } catch (error) {
-      if (context.mounted) {
-        showAcademyError(context, AcademyException(adminDiagnostic(error)));
-      }
+      if (mounted) showAcademyError(context, error);
     }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title), actions: [
-          if (!selectionOnly)
-            IconButton(
-                tooltip: 'Add item',
-                onPressed: () => _edit(context),
-                icon: const Icon(Icons.add)),
-        ]),
-        body: StreamBuilder<QuerySnapshot<AcademyData>>(
-          stream: collection.snapshots(),
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Center(child: Text(adminDiagnostic(snapshot.error)));
+        appBar: AppBar(
+          title: Text(widget.pickForLessons ? 'Choose a course' : 'Manage courses'),
+          actions: [
+            if (!widget.pickForLessons)
+              IconButton(tooltip: 'Add course', onPressed: _edit, icon: const Icon(Icons.add)),
+          ],
+        ),
+        body: FutureBuilder<AcademyData>(
+          future: _courses,
+          builder: (context, snap) {
+            if (snap.hasError) {
+              return Center(child: _RetryNotice(error: snap.error, onRetry: _reload));
             }
-            if (!snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
+            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+            final courses = records(snap.data!, 'courses');
+            if (courses.isEmpty) {
+              return const Center(child: Text('No courses yet. Tap + to add one.'));
             }
-            final docs = snapshot.data!.docs
-                .where((doc) => doc.data()['deleted'] != true)
-                .toList()
-              ..sort((left, right) {
-                final order = (int.tryParse(label(left.data(), 'order')) ?? 0)
-                    .compareTo(int.tryParse(label(right.data(), 'order')) ?? 0);
-                return order == 0
-                    ? label(left.data(), 'title')
-                        .compareTo(label(right.data(), 'title'))
-                    : order;
-              });
-            if (docs.isEmpty) {
-              return const Center(
-                  child: Text('No items yet. Tap Add to get started.'));
-            }
-            return ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: docs.length,
-              itemBuilder: (context, index) {
-                final doc = docs[index];
-                return Card(
-                  child: ListTile(
-                    title: Text(label(doc.data(), 'title', 'Untitled')),
-                    subtitle: switches.containsKey('published')
-                        ? Text(doc.data()['published'] == true
-                            ? 'Published'
-                            : 'Draft')
-                        : null,
-                    onTap: open == null ? null : () => open!(context, doc),
-                    trailing: selectionOnly
-                        ? const Icon(Icons.chevron_right)
-                        : Wrap(children: [
-                            IconButton(
-                                tooltip: 'Edit',
-                                icon: const Icon(Icons.edit_outlined,
-                                    color: blue),
-                                onPressed: () => _edit(context, doc)),
-                            IconButton(
-                                tooltip: 'Delete',
-                                icon: const Icon(Icons.delete_outline,
-                                    color: Colors.red),
-                                onPressed: () => _delete(context, doc)),
-                          ]),
+            return RefreshIndicator(
+              onRefresh: () async => _reload(),
+              child: ListView(padding: const EdgeInsets.all(16), children: [
+                for (final c in courses)
+                  Card(
+                    child: ListTile(
+                      title: Text(label(c, 'title', 'Untitled')),
+                      subtitle: Text('${c['published'] == true ? 'Published' : 'Draft'}'
+                          '${c['active'] == false ? ' · inactive' : ''} · ${c['lessons'] ?? 0} lessons'),
+                      onTap: () async {
+                        await Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => _AdminCourseContent(course: c)));
+                        _reload();
+                      },
+                      trailing: widget.pickForLessons
+                          ? const Icon(Icons.chevron_right)
+                          : Wrap(children: [
+                              IconButton(
+                                  tooltip: 'Edit',
+                                  icon: const Icon(Icons.edit_outlined, color: blue),
+                                  onPressed: () => _edit(c)),
+                              IconButton(
+                                  tooltip: 'Archive',
+                                  icon: const Icon(Icons.archive_outlined, color: Colors.red),
+                                  onPressed: () => _archive(c)),
+                            ]),
+                    ),
                   ),
-                );
-              },
+              ]),
             );
           },
         ),
       );
 }
 
+// ---------------------------------------------------- lessons and notes ----
+
+class _AdminCourseContent extends StatefulWidget {
+  final AcademyData course;
+  const _AdminCourseContent({required this.course});
+  @override
+  State<_AdminCourseContent> createState() => _AdminCourseContentState();
+}
+
+class _AdminCourseContentState extends State<_AdminCourseContent> {
+  String get _id => label(widget.course, 'id');
+  late Future<AcademyData> _content = _load();
+  Future<AcademyData> _load() => Api.instance.call('GET', '/api/v1/courses/$_id');
+  void _reload() => setState(() => _content = _load());
+
+  Future<void> _run(Future<void> Function() action) async {
+    try {
+      await action();
+      _reload();
+    } catch (error) {
+      if (mounted) showAcademyError(context, error);
+    }
+  }
+
+  Future<void> _editLesson([AcademyData? lesson]) async {
+    final video = lesson?['video'] as AcademyData?;
+    final result = await _editRecord(
+      context, lesson == null ? 'Add lesson' : 'Edit lesson',
+      const [
+        _Field('title', 'Lesson title'),
+        _Field('description', 'Description', required: false, lines: 3),
+        _Field('duration', 'Duration (e.g. 12 min)', required: false),
+        _Field('order', 'Display order', number: true),
+      ],
+      const {'published': 'Published (visible to enrolled students)'},
+      lesson ?? const {'order': 0, 'published': false},
+      file: _videoSpec,
+      currentFile: video == null ? null : label(video, 'fileName', 'video'),
+    );
+    if (result == null || !mounted) return;
+    await _run(() async {
+      final body = {...result.data};
+      if (result.file != null) {
+        final id = await _uploadWithProgress(context, result.file!, 'video');
+        if (id == null) return;
+        body['videoUploadId'] = id;
+      }
+      if (lesson == null) {
+        await _admin('POST', '/api/v1/admin/courses/$_id/lessons', body);
+      } else {
+        await _admin('PATCH', '/api/v1/admin/lessons/${lesson['id']}', body);
+      }
+    });
+  }
+
+  Future<void> _editNote(List<AcademyData> lessons, [AcademyData? note]) async {
+    final file = note?['file'] as AcademyData?;
+    final result = await _editRecord(
+      context, note == null ? 'Add PDF note' : 'Edit PDF note',
+      [
+        const _Field('title', 'PDF title'),
+        const _Field('description', 'Description', required: false, lines: 3),
+        _Field('lessonId', 'Linked lesson', required: false, choices: {
+          '': 'Whole course',
+          for (final l in lessons) label(l, 'id'): label(l, 'title', 'Untitled lesson'),
+        }),
+      ],
+      const {},
+      note ?? const {'lessonId': ''},
+      file: _pdfSpec,
+      fileRequired: note == null,
+      currentFile: file == null ? null : label(file, 'fileName', 'PDF'),
+    );
+    if (result == null || !mounted) return;
+    await _run(() async {
+      final body = {...result.data};
+      if (result.file != null) {
+        final id = await _uploadWithProgress(context, result.file!, 'pdf');
+        if (id == null) return;
+        body['fileUploadId'] = id;
+      }
+      if (note == null) {
+        await _admin('POST', '/api/v1/admin/courses/$_id/notes', body);
+      } else {
+        await _admin('PATCH', '/api/v1/admin/notes/${note['id']}', body);
+      }
+    });
+  }
+
+  Future<void> _delete(String what, String path, String name, String extra) async {
+    if (!await confirmAcademyAction(context, 'Delete $what?', '“$name” will be deleted. $extra')) return;
+    await _run(() => _admin('DELETE', path));
+  }
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+        length: 2,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(label(widget.course, 'title', 'Course')),
+            bottom: const TabBar(tabs: [Tab(text: 'Lessons'), Tab(text: 'PDF notes')]),
+          ),
+          body: FutureBuilder<AcademyData>(
+            future: _content,
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return Center(child: _RetryNotice(error: snap.error, onRetry: _reload));
+              }
+              if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+              final lessons = records(snap.data!, 'lessons');
+              final notes = records(snap.data!, 'notes');
+              String lessonTitle(String id) =>
+                  id.isEmpty ? 'Whole course' : label(lessons.firstWhere((l) => l['id'] == id, orElse: () => {}), 'title', 'Removed lesson');
+              return TabBarView(children: [
+                _list(
+                  empty: 'No lessons yet.',
+                  add: () => _editLesson(),
+                  addLabel: 'Add lesson',
+                  children: [
+                    for (final l in lessons)
+                      Card(
+                        child: ListTile(
+                          leading: Icon(l['hasVideo'] == true ? Icons.play_circle_outline : Icons.videocam_off_outlined,
+                              color: l['hasVideo'] == true ? blue : Colors.orange),
+                          title: Text(label(l, 'title')),
+                          subtitle: Text('${l['published'] == true ? 'Published' : 'Draft'}'
+                              '${l['hasVideo'] == true ? '' : ' · no video yet'}'),
+                          onTap: l['hasVideo'] == true
+                              ? () => Navigator.of(context).push(MaterialPageRoute<void>(
+                                  builder: (_) => _LessonPlayer(
+                                      course: Course.fromData(_id, widget.course), lessons: lessons,
+                                      start: lessons.indexOf(l))))
+                              : null,
+                          trailing: Wrap(children: [
+                            IconButton(
+                                tooltip: 'Edit',
+                                icon: const Icon(Icons.edit_outlined, color: blue),
+                                onPressed: () => _editLesson(l)),
+                            IconButton(
+                                tooltip: 'Delete',
+                                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                onPressed: () => _delete('lesson', '/api/v1/admin/lessons/${l['id']}',
+                                    label(l, 'title'), 'Its video and linked PDF notes are removed too.')),
+                          ]),
+                        ),
+                      ),
+                  ],
+                ),
+                _list(
+                  empty: 'No PDF notes yet.',
+                  add: () => _editNote(lessons),
+                  addLabel: 'Add PDF note',
+                  children: [
+                    for (final n in notes)
+                      Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.picture_as_pdf_outlined, color: blue),
+                          title: Text(label(n, 'title')),
+                          subtitle: Text(lessonTitle(label(n, 'lessonId'))),
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                              builder: (_) => _PdfScreen(
+                                  title: label(n, 'title'), payload: {'itemId': n['id']}))),
+                          trailing: Wrap(children: [
+                            IconButton(
+                                tooltip: 'Edit',
+                                icon: const Icon(Icons.edit_outlined, color: blue),
+                                onPressed: () => _editNote(lessons, n)),
+                            IconButton(
+                                tooltip: 'Delete',
+                                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                onPressed: () => _delete('PDF note', '/api/v1/admin/notes/${n['id']}',
+                                    label(n, 'title'), 'This cannot be undone.')),
+                          ]),
+                        ),
+                      ),
+                  ],
+                ),
+              ]);
+            },
+          ),
+        ),
+      );
+
+  Widget _list({required String empty, required VoidCallback add, required String addLabel,
+          required List<Widget> children}) =>
+      RefreshIndicator(
+        onRefresh: () async => _reload(),
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          FilledButton.icon(onPressed: add, icon: const Icon(Icons.add), label: Text(addLabel)),
+          const SizedBox(height: 10),
+          if (children.isEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(empty)),
+          ...children,
+        ]),
+      );
+}
+
+// ------------------------------------------------------------- students ----
+
 class _AdminStudents extends StatefulWidget {
-  final Future<List<AcademyData>> Function() load;
   final bool? activeOnly;
-  const _AdminStudents({required this.load, this.activeOnly});
+  const _AdminStudents({this.activeOnly});
   @override
   State<_AdminStudents> createState() => _AdminStudentsState();
 }
 
 class _AdminStudentsState extends State<_AdminStudents> {
-  late Future<List<AcademyData>> _students = widget.load();
+  late Future<AcademyData> _students = _load();
   String _query = '';
+
+  Future<AcademyData> _load() => AcademyService.request('students');
+
+  Future<void> _create() async {
+    final result = await _editRecord(
+      context, 'Add student',
+      const [
+        _Field('name', 'Full name'),
+        _Field('email', 'Email address'),
+        _Field('password', 'Temporary password (min 8 characters)'),
+      ],
+      const {},
+      const {},
+    );
+    if (result == null || !mounted) return;
+    try {
+      await _admin('POST', '/api/v1/admin/students', result.data);
+      setState(() => _students = _load());
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Student added. Share the email and temporary password with them.')));
+      }
+    } catch (error) {
+      if (mounted) showAcademyError(context, error);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -656,9 +688,10 @@ class _AdminStudentsState extends State<_AdminStudents> {
               null => 'Students'
             }),
             actions: [
+              IconButton(tooltip: 'Add student', onPressed: _create, icon: const Icon(Icons.person_add_alt)),
               IconButton(
                 tooltip: 'Refresh students',
-                onPressed: () => setState(() => _students = widget.load()),
+                onPressed: () => setState(() => _students = _load()),
                 icon: const Icon(Icons.refresh),
               ),
             ]),
@@ -666,51 +699,36 @@ class _AdminStudentsState extends State<_AdminStudents> {
           Padding(
             padding: const EdgeInsets.all(16),
             child: TextField(
-              decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
-                  labelText: 'Search by name or email'),
-              onChanged: (value) =>
-                  setState(() => _query = value.trim().toLowerCase()),
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Search by name or email'),
+              onChanged: (value) => setState(() => _query = value.trim().toLowerCase()),
             ),
           ),
           Expanded(
-              child: FutureBuilder<List<AcademyData>>(
+              child: FutureBuilder<AcademyData>(
             future: _students,
             builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return Center(child: Text(adminDiagnostic(snapshot.error)));
-              }
-              if (!snapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              final matches = snapshot.data!
-                  .where((item) =>
-                      widget.activeOnly == null ||
-                      item['active'] == widget.activeOnly)
-                  .where((item) =>
-                      '${label(item, 'email')} ${label(item, 'name')}'
-                          .toLowerCase()
-                          .contains(_query))
+              if (snapshot.hasError) return Center(child: Text(adminDiagnostic(snapshot.error)));
+              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+              final matches = records(snapshot.data!, 'students')
+                  .where((item) => widget.activeOnly == null || item['active'] == widget.activeOnly)
+                  .where((item) => '${label(item, 'email')} ${label(item, 'name')}'.toLowerCase().contains(_query))
                   .toList();
-              if (matches.isEmpty) {
-                return const Center(child: Text('No matching students.'));
-              }
+              if (matches.isEmpty) return const Center(child: Text('No matching students.'));
               return ListView.builder(
                 itemCount: matches.length,
                 itemBuilder: (context, index) {
                   final student = matches[index];
                   return ListTile(
                     leading: const Icon(Icons.person_outline),
-                    title: Text(label(student, 'email', 'Student')),
-                    subtitle:
-                        Text(student['active'] == true ? 'Active' : 'Inactive'),
+                    title: Text(label(student, 'name', 'Student')),
+                    subtitle: Text('${label(student, 'email')} · '
+                        '${student['active'] == true ? 'Active' : 'Inactive'}'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
                       await Navigator.of(context).push(MaterialPageRoute<void>(
-                        builder: (_) =>
-                            _AdminStudentProfile(uid: label(student, 'uid')),
+                        builder: (_) => _AdminStudentProfile(uid: label(student, 'uid')),
                       ));
-                      if (mounted) setState(() => _students = widget.load());
+                      if (mounted) setState(() => _students = _load());
                     },
                   );
                 },
@@ -732,34 +750,42 @@ class _AdminStudentProfileState extends State<_AdminStudentProfile> {
   late Future<AcademyData> _student = _load();
   bool _saving = false;
 
-  Future<AcademyData> _load() =>
-      AcademyService.request('studentDetails', {'uid': widget.uid});
+  Future<AcademyData> _load() => AcademyService.request('studentDetails', {'uid': widget.uid});
 
   Future<void> _save(String action, AcademyData data) async {
     if (_saving) return;
     setState(() => _saving = true);
     try {
       await AcademyService.request(action, {'uid': widget.uid, ...data});
+      Api.instance.contentVersion.value++;
       if (mounted) setState(() => _student = _load());
     } catch (error) {
-      if (mounted) {
-        showAcademyError(context, AcademyException(adminDiagnostic(error)));
-      }
+      if (mounted) showAcademyError(context, error);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
+  Future<void> _resetPassword() async {
+    final result = await _editRecord(context, 'Set a new password',
+        const [_Field('password', 'New password (min 8 characters)')], const {}, const {});
+    if (result == null || !mounted) return;
+    try {
+      await Api.instance.call('POST', '/api/v1/admin/students/${widget.uid}/password', body: result.data);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Password changed. The student was signed out of all devices.')));
+      }
+    } catch (error) {
+      if (mounted) showAcademyError(context, error);
+    }
+  }
+
   Future<void> _assign() async {
     try {
-      final snapshot =
-          await FirebaseFirestore.instance.collection('courses').get();
+      final courses = records(await Api.instance.call('GET', '/api/v1/courses'), 'courses');
       if (!mounted) return;
-      final courses =
-          snapshot.docs.where((doc) => doc.data()['deleted'] != true).toList();
-      if (courses.isEmpty) {
-        throw const AcademyException('Add a course before assigning access.');
-      }
+      if (courses.isEmpty) throw const AcademyException('Add a course before assigning access.');
       final selected = await showDialog<String>(
         context: context,
         builder: (context) => SimpleDialog(
@@ -767,8 +793,8 @@ class _AdminStudentProfileState extends State<_AdminStudentProfile> {
           children: [
             for (final course in courses)
               SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, course.id),
-                child: Text(label(course.data(), 'title', 'Untitled course')),
+                onPressed: () => Navigator.pop(context, label(course, 'id')),
+                child: Text(label(course, 'title', 'Untitled course')),
               ),
           ],
         ),
@@ -776,9 +802,7 @@ class _AdminStudentProfileState extends State<_AdminStudentProfile> {
       if (selected == null || !mounted) return;
       await _expiry(selected);
     } catch (error) {
-      if (mounted) {
-        showAcademyError(context, AcademyException(adminDiagnostic(error)));
-      }
+      if (mounted) showAcademyError(context, error);
     }
   }
 
@@ -788,15 +812,9 @@ class _AdminStudentProfileState extends State<_AdminStudentProfile> {
       builder: (context) => AlertDialog(
         title: const Text('Course access expiry'),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel')),
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('No expiry')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Choose date')),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('No expiry')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Choose date')),
         ],
       ),
     );
@@ -805,16 +823,11 @@ class _AdminStudentProfileState extends State<_AdminStudentProfile> {
     if (timed) {
       final today = DateTime.now();
       final date = await showDatePicker(
-        context: context,
-        firstDate: today,
-        initialDate: today,
-        lastDate: DateTime(today.year + 10),
-      );
+          context: context, firstDate: today, initialDate: today, lastDate: DateTime(today.year + 10));
       if (date == null || !mounted) return;
       expires = DateTime(date.year, date.month, date.day + 1);
     }
-    await _save('setEnrollment',
-        {'courseId': courseId, 'expiresAt': expires?.millisecondsSinceEpoch});
+    await _save('setEnrollment', {'courseId': courseId, 'expiresAt': expires?.millisecondsSinceEpoch});
   }
 
   @override
@@ -823,19 +836,14 @@ class _AdminStudentProfileState extends State<_AdminStudentProfile> {
         body: FutureBuilder<AcademyData>(
           future: _student,
           builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Center(child: Text(adminDiagnostic(snapshot.error)));
-            }
-            if (!snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
+            if (snapshot.hasError) return Center(child: Text(adminDiagnostic(snapshot.error)));
+            if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
             final data = snapshot.data!;
             final student = data['student'] as AcademyData;
             final active = student['active'] == true;
             return ListView(padding: const EdgeInsets.all(20), children: [
               if (_saving) const LinearProgressIndicator(),
-              Text(label(student, 'name', 'Student'),
-                  style: Theme.of(context).textTheme.headlineSmall),
+              Text(label(student, 'name', 'Student'), style: Theme.of(context).textTheme.headlineSmall),
               Text(label(student, 'email')),
               SwitchListTile(
                 title: const Text('Active access'),
@@ -847,46 +855,42 @@ class _AdminStudentProfileState extends State<_AdminStudentProfile> {
                             context,
                             'Change student access?',
                             value
-                                ? 'This student will regain academy access if their account is enabled.'
-                                : 'This student will lose access to the academy.')) {
+                                ? 'This student will be able to sign in again.'
+                                : 'This student will be signed out everywhere and lose access.')) {
                           await _save('setStudentActive', {'active': value});
                         }
                       },
               ),
-              FilledButton.icon(
-                  onPressed: _saving ? null : _assign,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Assign course')),
+              Wrap(spacing: 8, children: [
+                FilledButton.icon(
+                    onPressed: _saving ? null : _assign, icon: const Icon(Icons.add), label: const Text('Assign course')),
+                OutlinedButton.icon(
+                    onPressed: _saving ? null : _resetPassword,
+                    icon: const Icon(Icons.password),
+                    label: const Text('Reset password')),
+              ]),
               const SizedBox(height: 14),
               Text('Enrolments', style: Theme.of(context).textTheme.titleLarge),
-              if (records(data, 'enrollments').isEmpty)
-                const Text('No courses assigned.'),
+              if (records(data, 'enrollments').isEmpty) const Text('No courses assigned.'),
               for (final enrollment in records(data, 'enrollments'))
                 ListTile(
                   title: Text(label(enrollment, 'title', 'Unavailable course')),
                   subtitle: Text(enrollment['inactive'] == true
-                      ? 'Inactive ? tap to reassign'
-                      : enrollment['invalidExpiry'] == true
-                          ? 'Invalid expiry. Set a new date.'
+                      ? 'Inactive · tap to reassign'
+                      : enrollment['expired'] == true
+                          ? 'Expired · tap to extend'
                           : enrollment['expiresAt'] is int
                               ? 'Expires ${MaterialLocalizations.of(context).formatShortDate(DateTime.fromMillisecondsSinceEpoch(enrollment['expiresAt'] as int).subtract(const Duration(milliseconds: 1)))}'
                               : 'No expiry'),
-                  onTap: _saving
-                      ? null
-                      : () => _expiry(label(enrollment, 'courseId')),
+                  onTap: _saving ? null : () => _expiry(label(enrollment, 'courseId')),
                   trailing: IconButton(
                     tooltip: 'Remove course access',
                     onPressed: _saving
                         ? null
                         : () async {
-                            if (await confirmAcademyAction(
-                                context,
-                                'Remove course access?',
-                                'The student will lose access to protected course material.')) {
-                              await _save('setEnrollment', {
-                                'courseId': enrollment['courseId'],
-                                'remove': true
-                              });
+                            if (await confirmAcademyAction(context, 'Remove course access?',
+                                'The student will lose access to this course.')) {
+                              await _save('setEnrollment', {'courseId': enrollment['courseId'], 'remove': true});
                             }
                           },
                     icon: const Icon(Icons.remove_circle_outline),

@@ -15,3 +15,14 @@ academy-before-audit.zip
 academy-before-spark.zip
 academy-before-mvp.zip
 functions/.env*
+
+# Go backend secrets
+backend/.env
+backend/.env.*
+!backend/.env.example
+*.jks
+*.keystore
+android/key.properties
+
+# Go backend lives in its own repo: github.com/vishalboii/ac-repairing-academy-backend
+backend/

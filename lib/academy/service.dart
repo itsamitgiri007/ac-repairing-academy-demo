@@ -8,57 +8,53 @@ List<AcademyData> records(AcademyData data, String key) =>
 String label(AcademyData data, String field, [String fallback = '']) =>
     data[field]?.toString() ?? fallback;
 
-AcademyData decodeAcademyResponse(int status, String body) {
-  Object? value;
-  try {
-    value = jsonDecode(body);
-  } on FormatException {
-    // Gateways can return HTML, even for authenticated JSON requests.
-  }
-  if (status == 200 && value is AcademyData && !value.containsKey('error')) {
-    return value;
-  }
-  final hint = switch (status) {
-    404 when value is AcademyData =>
-      'Check the selected account, course or media key.',
-    404 => 'Check academy deployment, region and ACADEMY_API_URL.',
-    401 => 'Check sign-in and App Check configuration.',
-    403 => 'Check account access and function invocation permissions.',
-    503 => 'Check service availability and media configuration.',
-    >= 500 => 'Check academy function logs and runtime permissions.',
-    _ => 'Check the API address and response format.',
-  };
-  throw AcademyException(
-      switch (status) {
-        401 => 'Your session could not be verified. Sign in again.',
-        403 => 'Access denied. Contact the academy.',
-        404 when value is AcademyData => 'This item is unavailable.',
-        _ => 'The academy service is unavailable. Try again shortly.',
-      },
-      'HTTP $status. $hint');
-}
-
 String adminDiagnostic(Object? error) {
-  if (error is AcademyException) return error.diagnostic ?? error.message;
-  if (error is FirebaseException) {
-    return '${error.plugin} (${error.code}). Check permissions, deployed rules and connectivity.';
-  }
+  if (error is AcademyException) return error.message;
   return 'The operation could not be completed. Retry, then check the selected account and course.';
 }
 
+/// Maps the app's original action names onto the REST API, so the screens
+/// written for Firebase keep working. New code can call [Api.call] directly.
 class AcademyService {
-  // The Spark app always uses Firestore. Server code is archived in functions/.
-  static const legacy = false;
-
   static Future<AcademyData> request(String action,
       [AcademyData data = const {}]) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) throw const AcademyException('Sign in to continue.');
-    final result = await _SparkAcademy(user.uid).request(action, data);
-    if (FirebaseAuth.instance.currentUser?.uid != user.uid) {
-      throw const AcademyException('Your session changed. Sign in again.');
+    final api = Api.instance;
+    final uid = data['uid'] as String?;
+    final courseId = data['courseId'] as String?;
+    switch (action) {
+      case 'library':
+        return api.call('GET', '/api/v1/courses');
+      case 'courseContent':
+        return api.call('GET', '/api/v1/courses/$courseId');
+      case 'video':
+        return api.call('GET', '/api/v1/lessons/${data['itemId']}/video');
+      case 'pdf':
+        return api.call('GET', '/api/v1/notes/${data['itemId']}/file');
+      case 'students':
+        final out = await api.call('GET', '/api/v1/admin/students');
+        return {
+          'students': [
+            for (final s in records(out, 'students')) {...s, 'uid': s['id']}
+          ]
+        };
+      case 'studentDetails':
+        final out = await api.call('GET', '/api/v1/admin/students/$uid');
+        return {
+          ...out,
+          'student': {...(out['student'] as AcademyData), 'uid': uid},
+        };
+      case 'setStudentActive':
+        return api.call('PATCH', '/api/v1/admin/students/$uid',
+            body: {'active': data['active']});
+      case 'setEnrollment':
+        if (data['remove'] == true) {
+          return api.call(
+              'DELETE', '/api/v1/admin/students/$uid/enrollments/$courseId');
+        }
+        return api.call('PUT', '/api/v1/admin/students/$uid/enrollments/$courseId',
+            body: {'expiresAt': data['expiresAt']});
     }
-    return result;
+    throw const AcademyException('Unsupported operation.');
   }
 }
 
@@ -70,115 +66,77 @@ class AcademyException implements Exception {
   String toString() => message;
 }
 
-bool _activeProfile(AcademyData? profile) =>
-    profile == null ||
-    !profile.containsKey('active') ||
-    profile['active'] == true;
-
-class AcademySession extends StatelessWidget {
+/// Shows login, the inactive-account notice or the app, from the API session.
+class AcademySession extends StatefulWidget {
   const AcademySession({super.key});
+  @override
+  State<AcademySession> createState() => _AcademySessionState();
+}
+
+class _AcademySessionState extends State<AcademySession> {
+  late Future<void> _restoring = Api.instance.restore();
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<User?>(
-        stream: FirebaseAuth.instance.authStateChanges(),
-        builder: (context, session) {
-          if (session.connectionState == ConnectionState.waiting) {
-            return const Scaffold(
-                body: Center(child: CircularProgressIndicator()));
+  void initState() {
+    super.initState();
+    // Offer an update as soon as the app opens (mandatory ones block).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(checkForUpdate(context, silent: true));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+        future: _restoring,
+        builder: (context, restore) {
+          if (restore.connectionState != ConnectionState.done) {
+            return const Scaffold(body: Center(child: CircularProgressIndicator()));
           }
-          final user = session.data;
-          if (user == null) return const LoginScreen();
-          return _AccountSession(key: ValueKey(user.uid), uid: user.uid);
+          return AnimatedBuilder(
+            animation: Listenable.merge([Api.instance.session, Api.instance.inactive]),
+            builder: (context, _) {
+              final user = Api.instance.session.value;
+              if (Api.instance.inactive.value) {
+                return _Gate(
+                  message: 'Your account is inactive. Contact the academy for help.',
+                  onRetry: () => setState(() {
+                    Api.instance.inactive.value = false;
+                    _restoring = Api.instance.restore();
+                  }),
+                );
+              }
+              if (user == null) return const LoginScreen();
+              return MainShell(key: ValueKey('${user.id}-${user.role}'), isAdmin: user.isAdmin);
+            },
+          );
         },
       );
 }
 
-class _AccountSession extends StatefulWidget {
-  final String uid;
-  const _AccountSession({super.key, required this.uid});
+class _Gate extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  const _Gate({required this.message, required this.onRetry});
   @override
-  State<_AccountSession> createState() => _AccountSessionState();
-}
-
-class _AccountSessionState extends State<_AccountSession> {
-  late final Stream<DocumentSnapshot<AcademyData>> _profile = FirebaseFirestore
-      .instance
-      .collection('users')
-      .doc(widget.uid)
-      .snapshots(includeMetadataChanges: true);
-  bool? _previousAccess;
-  bool _registering = false;
-
-  Future<void> _registerStudent() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (_registering || user?.uid != widget.uid || user?.email == null) return;
-    _registering = true;
-    try {
-      final db = FirebaseFirestore.instance;
-      final ref = db.collection('users').doc(widget.uid);
-      await db.runTransaction((transaction) async {
-        if (!(await transaction.get(ref)).exists) {
-          transaction.set(ref, {'email': user!.email, 'role': 'student'});
-        }
-      });
-    } on FirebaseException {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text(
-                'Could not register your student profile. Contact the academy.')));
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      StreamBuilder<DocumentSnapshot<AcademyData>>(
-        stream: _profile,
-        builder: (context, snapshot) {
-          final doc = snapshot.data;
-          final verified = doc != null &&
-              !doc.metadata.isFromCache &&
-              !doc.metadata.hasPendingWrites;
-          if (verified && !doc.exists && !_registering) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) unawaited(_registerStudent());
-            });
-          }
-          final active = verified && _activeProfile(doc.data());
-          final admin = active && isAdministratorRole(doc.data()?['role']);
-          final access = active ? admin : null;
-          if (_previousAccess != null && _previousAccess != access) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) {
-                Navigator.of(context).popUntil((route) => route.isFirst);
-              }
-            });
-          }
-          _previousAccess = access;
-          if (active) return MainShell(key: ValueKey(admin), isAdmin: admin);
-          return Scaffold(
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (!verified && !snapshot.hasError)
-                      const CircularProgressIndicator(),
-                    const SizedBox(height: 14),
-                    Text(verified
-                        ? 'Your account is inactive. Contact the academy for help.'
-                        : 'An internet connection is required to verify your access.'),
-                    TextButton(
-                      onPressed: () => FirebaseAuth.instance.signOut(),
-                      child: const Text('Sign out'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.lock_outline, size: 48, color: blueGrey),
+              const SizedBox(height: 14),
+              Text(message, textAlign: TextAlign.center),
+              const SizedBox(height: 8),
+              TextButton(onPressed: onRetry, child: const Text('Retry')),
+              TextButton(
+                  onPressed: () {
+                    Api.instance.inactive.value = false;
+                    unawaited(Api.instance.logout());
+                  },
+                  child: const Text('Sign out')),
+            ]),
+          ),
+        ),
       );
 }
 

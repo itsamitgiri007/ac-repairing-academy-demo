@@ -1,38 +1,25 @@
 import 'package:ac_repairing_academy/main.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('only approved samples are accepted for each media type', () {
-    expect(validLessonSource(sampleVideo, pdf: false), isTrue);
-    expect(validLessonSource(samplePdf, pdf: true), isTrue);
-    expect(validLessonSource(samplePdf, pdf: false), isFalse);
-    expect(validLessonSource(sampleVideo, pdf: true), isFalse);
-    expect(validLessonSource('assets/notes/other.pdf', pdf: true), isFalse);
-    expect(validLessonSource('file:///data/private.pdf', pdf: true), isFalse);
-    expect(
-        validLessonSource('https://example.org/video.mp4', pdf: false), isTrue);
+  test('API defaults to HTTPS', () {
+    expect(apiBaseUrl, startsWith('https://'));
   });
 
-  test('bundled PDF and MP4 have the expected headers', () async {
-    final pdf = await rootBundle.load(samplePdf);
-    final video = await rootBundle.load(sampleVideo);
-    expect(String.fromCharCodes(pdf.buffer.asUint8List(pdf.offsetInBytes, 5)),
-        '%PDF-');
-    expect(
-        String.fromCharCodes(
-            video.buffer.asUint8List(video.offsetInBytes + 4, 4)),
-        'ftyp');
-  });
-  test('Spark is the default and no endpoint is needed', () {
-    expect(AcademyService.legacy, isFalse);
+  test('pinned root bundle holds the Let\'s Encrypt roots', () async {
+    final pem = await rootBundle.loadString('assets/certs/api_roots.pem');
+    expect('BEGIN CERTIFICATE'.allMatches(pem).length, 4);
+    for (final root in ['ISRG Root X1', 'ISRG Root X2', 'ISRG Root YR', 'ISRG Root YE']) {
+      expect(pem, contains(root));
+    }
   });
 
   test('only direct HTTPS media links are accepted', () {
-    expect(validMediaUrl('https://example.org/files/intro.pdf'), isTrue);
+    expect(validMediaUrl('https://acct.r2.cloudflarestorage.com/b/videos/x.mp4?X-Amz-Signature=1'), isTrue);
     for (final url in [
       '',
       'videos/private.mp4',
@@ -41,26 +28,8 @@ void main() {
       'https://user:secret@example.org/file',
       'https://a b'
     ]) {
-      expect(validMediaUrl(url), isFalse);
+      expect(validMediaUrl(url), isFalse, reason: url);
     }
-  });
-
-  test('assignment must exist and expired or invalid access fails closed', () {
-    final now = DateTime.utc(2026);
-    expect(currentEnrollment(null, now), isFalse);
-    expect(currentEnrollment({}, now), isTrue);
-    expect(currentEnrollment({'active': false}, now), isFalse);
-    expect(currentEnrollment({'active': 'true'}, now), isFalse);
-    expect(currentEnrollment({'active': true}, now), isTrue);
-    expect(currentEnrollment({'expiresAt': null}, now), isTrue);
-    expect(currentEnrollment({'expiresAt': 'bad'}, now), isFalse);
-    expect(currentEnrollment({'expiresAt': Timestamp.fromDate(now)}, now),
-        isFalse);
-    expect(
-        currentEnrollment({
-          'expiresAt': Timestamp.fromDate(now.add(const Duration(minutes: 1)))
-        }, now),
-        isTrue);
   });
 
   test('administrator role only accepts the established string role', () {
@@ -69,51 +38,43 @@ void main() {
     expect(isAdministratorRole(true), isFalse);
     expect(isAdministratorRole(null), isFalse);
   });
-  test('gateway failure gives admins a hint and hides response data', () {
-    for (final body in ['<html>private</html>', '{"error":"private"}']) {
-      expect(
-          () => decodeAcademyResponse(404, body),
-          throwsA(isA<AcademyException>()
-              .having(
-                  (e) => e.toString(), 'student', isNot(contains('private')))
-              .having(adminDiagnostic, 'admin', contains('404'))));
-    }
+
+  test('session user exposes role', () {
+    final user = SessionUser.fromJson({'id': '1', 'email': 'a@b.c', 'name': 'A', 'role': 'admin'});
+    expect(user.isAdmin, isTrue);
+    expect(SessionUser.fromJson({'id': '2', 'email': 'x', 'role': 'student'}).isAdmin, isFalse);
   });
-  test('empty library succeeds and malformed success fails', () {
-    expect(decodeAcademyResponse(200, '{"courses":[]}')['courses'], isEmpty);
-    expect(() => decodeAcademyResponse(200, 'bad'),
-        throwsA(isA<AcademyException>()));
-  });
-  test('legacy string numbers and missing metadata', () {
-    final course = Course.fromData('legacy', {'lessons': '8', 'order': 'bad'});
-    expect(course.lessons, 8);
-    expect(course.order, 0);
-    expect(course.title, 'Untitled course');
-  });
-  test('Course keeps its existing Firestore ID and legacy catalogue metadata',
-      () {
-    final course = Course.fromData('existing-course', {
+
+  test('Course parses the API shape and tolerates odd values', () {
+    final course = Course.fromData('6b20', {
       'title': 'AC Fundamentals',
       'subtitle': 'An introduction to servicing',
       'duration': '2h 30m',
       'lessons': 8,
+      'order': 4,
+      'thumbnailUrl': 'https://example.com/course.jpg',
     });
-
-    expect(course.firestoreId, 'existing-course');
+    expect(course.id, '6b20');
     expect(course.title, 'AC Fundamentals');
-    expect(course.subtitle, 'An introduction to servicing');
-    expect(course.duration, '2h 30m');
     expect(course.lessons, 8);
-    expect(course.order, 0);
-    expect(course.thumbnailUrl, isNull);
+    expect(course.order, 4);
+    expect(course.thumbnailUrl, 'https://example.com/course.jpg');
+
+    final odd = Course.fromData('x', {'lessons': '8', 'order': 'bad'});
+    expect(odd.lessons, 8);
+    expect(odd.order, 0);
+    expect(odd.title, 'Untitled course');
+    expect(odd.thumbnailUrl, isNull);
   });
 
-  test('Course reads thumbnail and display order', () {
-    final course = Course.fromData('course', {
-      'thumbnailUrl': 'https://example.com/course.jpg',
-      'order': 4,
-    });
-    expect(course.thumbnailUrl, 'https://example.com/course.jpg');
-    expect(course.order, 4);
+  testWidgets('login screen shows sign-in and switches to registration', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Your name'), findsNothing);
+    await tester.ensureVisible(find.text('New student? Create an account'));
+    await tester.tap(find.text('New student? Create an account'));
+    await tester.pump();
+    expect(find.text('Create your account'), findsOneWidget);
+    expect(find.text('Your name'), findsOneWidget);
   });
 }

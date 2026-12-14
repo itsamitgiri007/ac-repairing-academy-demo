@@ -84,7 +84,7 @@ class StudentCourseScreen extends StatefulWidget {
 }
 
 class _StudentCourseScreenState extends State<StudentCourseScreen> {
-  AcademyData get _course => {'courseId': widget.course.firestoreId};
+  AcademyData get _course => {'courseId': widget.course.id};
   late Future<AcademyData> _content = _load();
 
   Future<AcademyData> _load() =>
@@ -241,15 +241,13 @@ class _LessonPlayerState extends State<_LessonPlayer> {
     VideoPlayerController? next;
     try {
       final result = await AcademyService.request('video',
-          {'courseId': widget.course.firestoreId, 'itemId': _lesson['id']});
+          {'courseId': widget.course.id, 'itemId': _lesson['id']});
       final source = label(result, 'url');
-      if (!validLessonSource(source, pdf: false)) {
+      if (!validMediaUrl(source)) {
         throw const AcademyException('The video address is invalid.');
       }
       if (!mounted || request != _generation) return;
-      next = source == sampleVideo
-          ? VideoPlayerController.asset(sampleVideo)
-          : VideoPlayerController.networkUrl(Uri.parse(source));
+      next = VideoPlayerController.networkUrl(Uri.parse(source));
       await next.initialize();
       await next.setPlaybackSpeed(_speed);
       if (!mounted || request != _generation) return;
@@ -474,14 +472,6 @@ class _PdfScreenState extends State<_PdfScreen> {
   Future<void> _open() async {
     final media = await AcademyService.request('pdf', widget.payload);
     final source = label(media, 'url');
-    if (source == samplePdf) {
-      final asset = await rootBundle.load(samplePdf);
-      if (mounted) {
-        await _openBytes(
-            asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes));
-      }
-      return;
-    }
     final uri = Uri.parse(source);
     if (uri.scheme != 'https') {
       throw const AcademyException('The PDF address is invalid.');

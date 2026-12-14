@@ -1,6 +1,11 @@
-package com.example.ac_repairing_academy
+package com.bairasi.acacademy
 
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
@@ -31,6 +36,43 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // In-app updates (APK distributed from R2). See lib/academy/update.dart.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ac_repairing_academy/update")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "versionCode" -> {
+                        val info = packageManager.getPackageInfo(packageName, 0)
+                        @Suppress("DEPRECATION")
+                        val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+                        result.success(code.toInt())
+                    }
+                    "cacheDir" -> result.success(cacheDir.absolutePath)
+                    "install" -> {
+                        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName")))
+                            result.error("permission", "Allow installs from this app", null)
+                            return@setMethodCallHandler
+                        }
+                        val file = File(requireNotNull(call.arguments<String>()))
+                        val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
+                        startActivity(Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                        result.success(null)
+                    }
+                    "openUrl" -> {
+                        val url = requireNotNull(call.arguments<String>())
+                        if (!url.startsWith("https://")) {
+                            result.error("bad_url", "Only https links", null)
+                        } else {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            result.success(null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ac_repairing_academy/pdf")
             .setMethodCallHandler { call, result ->
                 if (call.method !in setOf("open", "page", "close")) {

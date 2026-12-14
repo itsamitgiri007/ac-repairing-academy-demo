@@ -3,26 +3,21 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:video_player/video_player.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'firebase_options.dart';
 
 part 'academy/admin.dart';
+part 'academy/api.dart';
+part 'academy/catalogue.dart';
 part 'academy/service.dart';
-part 'academy/spark.dart';
 part 'academy/student.dart';
+part 'academy/update.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-  FirebaseFirestore.instance.settings =
-      const Settings(persistenceEnabled: false);
   runApp(const AcademyApp());
 }
 
@@ -74,7 +69,7 @@ class Course {
   final String title, subtitle, duration;
   final IconData icon;
   final int lessons;
-  final String? firestoreId;
+  final String? id;
   final String? thumbnailUrl;
   final int order;
 
@@ -84,16 +79,10 @@ class Course {
     this.duration,
     this.icon,
     this.lessons, {
-    this.firestoreId,
+    this.id,
     this.thumbnailUrl,
     this.order = 0,
   });
-
-  factory Course.fromFirestore(
-    QueryDocumentSnapshot<Map<String, dynamic>> document,
-  ) {
-    return Course.fromData(document.id, document.data());
-  }
 
   factory Course.fromData(String id, Map<String, dynamic> data) {
     return Course(
@@ -102,7 +91,7 @@ class Course {
       (data['duration'] ?? '').toString(),
       Icons.ac_unit,
       _catalogueNumber(data['lessons']),
-      firestoreId: id,
+      id: id,
       thumbnailUrl: data['thumbnailUrl'] is String
           ? data['thumbnailUrl'] as String
           : null,
@@ -122,7 +111,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  final _auth = FirebaseAuth.instance;
+  final _nameController = TextEditingController();
 
   bool _obscurePassword = true;
   bool _isRegistering = false;
@@ -133,6 +122,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _nameController.dispose();
     super.dispose();
   }
 
@@ -143,29 +133,6 @@ class _LoginScreenState extends State<LoginScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  String _authErrorMessage(FirebaseAuthException error) {
-    switch (error.code) {
-      case 'invalid-email':
-        return 'Please enter a valid email address.';
-      case 'user-not-found':
-      case 'wrong-password':
-      case 'invalid-credential':
-        return 'Email or password is incorrect.';
-      case 'email-already-in-use':
-        return 'An account already exists with this email.';
-      case 'weak-password':
-        return 'Please choose a stronger password (at least 6 characters).';
-      case 'network-request-failed':
-        return 'Network error. Check your internet connection and try again.';
-      case 'too-many-requests':
-        return 'Too many attempts. Please try again later.';
-      case 'operation-not-allowed':
-        return 'Email/Password sign-in is not enabled in Firebase Authentication.';
-      default:
-        return error.message ?? 'Authentication failed. Please try again.';
-    }
-  }
-
   Future<void> _submit() async {
     final email = _emailController.text.trim().toLowerCase();
     final password = _passwordController.text;
@@ -174,8 +141,8 @@ class _LoginScreenState extends State<LoginScreen> {
       _showMessage('Enter your email address and password.');
       return;
     }
-    if (_isRegistering && password.length < 6) {
-      _showMessage('Password must be at least 6 characters.');
+    if (_isRegistering && password.length < 8) {
+      _showMessage('Password must be at least 8 characters.');
       return;
     }
     if (_isRegistering && password != _confirmPasswordController.text) {
@@ -186,18 +153,13 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
     try {
       if (_isRegistering) {
-        await _auth.createUserWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
+        await Api.instance
+            .register(email, password, _nameController.text.trim());
       } else {
-        await _auth.signInWithEmailAndPassword(
-          email: email,
-          password: password,
-        );
+        await Api.instance.login(email, password);
       }
-    } on FirebaseAuthException catch (error) {
-      _showMessage(_authErrorMessage(error));
+    } on AcademyException catch (error) {
+      _showMessage(error.message);
     } catch (error) {
       _showMessage('Something went wrong. Please try again.');
     } finally {
@@ -205,25 +167,21 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _sendPasswordReset() async {
-    final email = _emailController.text.trim().toLowerCase();
-    if (email.isEmpty) {
-      _showMessage('Enter your email address first.');
-      return;
-    }
-
-    setState(() => _isLoading = true);
-    try {
-      await _auth.sendPasswordResetEmail(email: email);
-      _showMessage('Password reset email sent. Check your inbox.');
-    } on FirebaseAuthException catch (error) {
-      _showMessage(_authErrorMessage(error));
-    } catch (_) {
-      _showMessage('Could not send the reset email. Please try again.');
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
+  // TODO(email): self-service reset needs an email provider (see CLAUDE.md).
+  void _sendPasswordReset() => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Forgot password?'),
+          content: Text(_supportEmail.isEmpty
+              ? 'Contact the academy. An administrator can set a new password for you.'
+              : 'Email $_supportEmail. An administrator can set a new password for you.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('OK'))
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -281,6 +239,19 @@ class _LoginScreenState extends State<LoginScreen> {
                       style: const TextStyle(color: Colors.blueGrey),
                     ),
                     const SizedBox(height: 22),
+                    if (_isRegistering) ...[
+                      TextField(
+                        controller: _nameController,
+                        textInputAction: TextInputAction.next,
+                        textCapitalization: TextCapitalization.words,
+                        autofillHints: const [AutofillHints.name],
+                        decoration: const InputDecoration(
+                          labelText: 'Your name',
+                          prefixIcon: Icon(Icons.person_outline),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     TextField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
@@ -379,7 +350,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Your account is securely managed by Firebase.',
+                      'Your sign-in is encrypted end to end.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: Colors.blueGrey,
@@ -399,20 +370,6 @@ class _LoginScreenState extends State<LoginScreen> {
 bool isAdministratorRole(Object? role) =>
     role is String && role.trim().toLowerCase() == 'admin';
 
-Future<bool> _hasAdminRole({GetOptions? options}) async {
-  final user = FirebaseAuth.instance.currentUser;
-  if (user == null) return false;
-
-  final doc = await FirebaseFirestore.instance
-      .collection('users')
-      .doc(user.uid)
-      .get(options);
-  final role = doc.data()?['role'];
-  return FirebaseAuth.instance.currentUser?.uid == user.uid &&
-      _activeProfile(doc.data()) &&
-      isAdministratorRole(role);
-}
-
 class MainShell extends StatefulWidget {
   final bool isAdmin;
   const MainShell({super.key, required this.isAdmin});
@@ -425,8 +382,7 @@ class _MainShellState extends State<MainShell> {
   late Stream<List<Course>> _coursesStream;
 
   void _retryCourses() => setState(() {
-        _coursesStream = _SparkAcademy(FirebaseAuth.instance.currentUser!.uid)
-            .watchCatalogue(admin: widget.isAdmin);
+        _coursesStream = watchCatalogue();
       });
 
   int get _notesIndex => widget.isAdmin ? 3 : 2;
@@ -440,8 +396,7 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
-    _coursesStream = _SparkAcademy(FirebaseAuth.instance.currentUser!.uid)
-        .watchCatalogue(admin: widget.isAdmin);
+    _coursesStream = watchCatalogue();
   }
 
   @override
@@ -1032,168 +987,6 @@ class CourseCard extends StatelessWidget {
       ]);
 }
 
-class VideoPlayerScreen extends StatefulWidget {
-  final String title;
-  final String assetPath;
-
-  const VideoPlayerScreen({
-    super.key,
-    required this.title,
-    required this.assetPath,
-  });
-
-  @override
-  State<VideoPlayerScreen> createState() => _VideoPlayerScreenState();
-}
-
-class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
-  late final VideoPlayerController _controller;
-  late final Future<void> _initializeVideo;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = VideoPlayerController.asset(widget.assetPath);
-    _initializeVideo = _controller.initialize().then((_) {
-      _controller.setLooping(false);
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  String _formatDuration(Duration duration) {
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${two(duration.inMinutes)}:${two(duration.inSeconds.remainder(60))}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(18),
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.black,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: FutureBuilder<void>(
-              future: _initializeVideo,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return const AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Text(
-                          'Could not load the demo video. Check that the MP4 exists in assets/videos and is listed in pubspec.yaml.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white),
-                        ),
-                      ),
-                    ),
-                  );
-                }
-                if (snapshot.connectionState != ConnectionState.done ||
-                    !_controller.value.isInitialized) {
-                  return const AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: Center(
-                      child: CircularProgressIndicator(color: Colors.white),
-                    ),
-                  );
-                }
-                return AspectRatio(
-                  aspectRatio: _controller.value.aspectRatio,
-                  child: VideoPlayer(_controller),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 14),
-          FutureBuilder<void>(
-            future: _initializeVideo,
-            builder: (context, snapshot) {
-              if (snapshot.hasError || !_controller.value.isInitialized) {
-                return const SizedBox.shrink();
-              }
-              return Column(
-                children: [
-                  VideoProgressIndicator(
-                    _controller,
-                    allowScrubbing: true,
-                    colors: const VideoProgressColors(
-                      playedColor: blue,
-                      bufferedColor: Colors.blueGrey,
-                      backgroundColor: Color(0xFFDCE7F2),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      ValueListenableBuilder<VideoPlayerValue>(
-                        valueListenable: _controller,
-                        builder: (context, value, child) => Text(
-                          '${_formatDuration(value.position)} / ${_formatDuration(value.duration)}',
-                          style: const TextStyle(color: blueGrey, fontSize: 12),
-                        ),
-                      ),
-                      const Spacer(),
-                      ValueListenableBuilder<VideoPlayerValue>(
-                        valueListenable: _controller,
-                        builder: (context, value, child) => IconButton.filled(
-                          onPressed: () {
-                            if (value.isPlaying) {
-                              _controller.pause();
-                            } else {
-                              _controller.play();
-                            }
-                          },
-                          icon: Icon(
-                            value.isPlaying ? Icons.pause : Icons.play_arrow,
-                          ),
-                          style: IconButton.styleFrom(
-                            backgroundColor: blue,
-                            foregroundColor: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 18),
-          Text(
-            widget.title,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: navy,
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'AC filter cleaning sample lesson. This demo is stored in the app and can play without an internet connection. Full course videos can be added later when video hosting is ready.',
-            style: TextStyle(color: blueGrey, height: 1.45),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class ProfileScreen extends StatelessWidget {
   final bool isAdmin;
   final VoidCallback onLibrary;
@@ -1202,14 +995,53 @@ class ProfileScreen extends StatelessWidget {
       {super.key, required this.isAdmin, required this.onLibrary});
 
   Future<void> _signOut(BuildContext context) async {
-    await FirebaseAuth.instance.signOut();
-    if (!context.mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
+    await Api.instance.logout();
+  }
+
+  Future<void> _changePassword(BuildContext context) async {
+    final current = TextEditingController(), next = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Change password'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+              controller: current,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Current password')),
+          const SizedBox(height: 10),
+          TextField(
+              controller: next,
+              obscureText: true,
+              decoration: const InputDecoration(
+                  labelText: 'New password', helperText: 'At least 8 characters')),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Change')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await Api.instance.changePassword(current.text, next.text);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Password changed. Other devices were signed out.')));
+      }
+    } catch (error) {
+      if (context.mounted) showAcademyError(context, error);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = Api.instance.session.value;
     final email = user?.email ?? 'No email available';
 
     return SafeArea(
@@ -1232,7 +1064,9 @@ class ProfileScreen extends StatelessWidget {
           const SizedBox(height: 12),
           Center(
             child: Text(
-              isAdmin ? 'Academy Administrator' : 'Academy Student',
+              (user?.name.isNotEmpty ?? false)
+                  ? user!.name
+                  : (isAdmin ? 'Academy Administrator' : 'Academy Student'),
               style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
             ),
           ),
@@ -1256,6 +1090,20 @@ class ProfileScreen extends StatelessWidget {
             leading: const Icon(Icons.menu_book_outlined, color: blue),
             title: const Text('My learning'),
             onTap: onLibrary,
+          ),
+          ListTile(
+            leading: const Icon(Icons.system_update_outlined, color: blue),
+            title: const Text('Check for updates'),
+            subtitle: FutureBuilder<int>(
+              future: installedVersionCode(),
+              builder: (_, v) => Text(v.hasData ? 'Installed build ${v.data}' : ''),
+            ),
+            onTap: () => checkForUpdate(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.password_outlined, color: blue),
+            title: const Text('Change password'),
+            onTap: () => _changePassword(context),
           ),
           ListTile(
             leading: const Icon(Icons.support_agent_outlined, color: blue),

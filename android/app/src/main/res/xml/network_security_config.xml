@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HTTPS only, and only the system's built-in CAs: certificates a user installs
+  (e.g. a proxy used to sniff video links) are ignored, also in debug builds.
+  This covers native traffic (video player, installer downloads). The Dart API
+  client additionally pins the API's root CAs (lib/academy/api.dart).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
