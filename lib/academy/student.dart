@@ -142,6 +142,10 @@ class _StudentCourseScreenState extends State<StudentCourseScreen> {
                   const SizedBox(height: 6),
                   Text('${lessons.length} lesson${lessons.length == 1 ? '' : 's'} · ${notes.length} PDF note${notes.length == 1 ? '' : 's'}',
                       style: TextStyle(color: blue, fontWeight: FontWeight.w700)),
+                  if (enrolled && lessons.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    ProgressLine(done: lessons.where((l) => l['completed'] == true).length, total: lessons.length),
+                  ],
                   const SizedBox(height: 14),
                 ],
                 if (!enrolled)
@@ -252,12 +256,19 @@ class _LessonCard extends StatelessWidget {
                 child: Stack(children: [
                   Thumb(url: lesson['thumbnailUrl'] as String?, title: '$index', radius: 10),
                   const Positioned.fill(child: Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 34))),
+                  if (lesson['completed'] == true)
+                    Positioned(
+                      right: 4,
+                      top: 4,
+                      child: CircleAvatar(radius: 11, backgroundColor: okFg, child: const Icon(Icons.check, size: 15, color: Colors.white)),
+                    ),
                 ]),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Lesson $index', style: TextStyle(fontSize: 11, color: blueGrey, fontWeight: FontWeight.w700)),
+                  Text(lesson['completed'] == true ? 'Lesson $index · Completed' : 'Lesson $index',
+                      style: TextStyle(fontSize: 11, color: lesson['completed'] == true ? okFg : blueGrey, fontWeight: FontWeight.w700)),
                   Text(label(lesson, 'title', 'Lesson'),
                       maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, color: ink)),
                   if (label(lesson, 'description').isNotEmpty)
@@ -342,6 +353,9 @@ class _LessonPlayerState extends State<_LessonPlayer> {
   bool _switching = false;
   bool _autoFullscreenBlocked = false;
   String? _flash; // "+10 s" bubble after a double tap
+  late final Set<String> _done = {for (final l in widget.lessons) if (l['completed'] == true) '${l['id']}'};
+  bool _saving = false;
+  String? _autoMarked; // lesson id already auto-completed in this session
   Timer? _flashTimer;
   AcademyData get _lesson => widget.lessons[_index];
 
@@ -394,6 +408,7 @@ class _LessonPlayerState extends State<_LessonPlayer> {
       final expiresAt = result['expiresAt'] as int?;
       if (expiresAt == null) {
         setState(() => _controller = next);
+        _controller?.addListener(_watchForEnd);
         next = null;
         return;
       }
@@ -402,6 +417,7 @@ class _LessonPlayerState extends State<_LessonPlayer> {
         throw const AcademyException('This video link has expired. Retry to continue.');
       }
       setState(() => _controller = next);
+      _controller?.addListener(_watchForEnd);
       next = null;
       _mediaExpiry = Timer(timeLeft, () async {
         if (!mounted || request != _generation) return;
@@ -416,6 +432,39 @@ class _LessonPlayerState extends State<_LessonPlayer> {
       if (mounted && request == _generation) setState(() => _error = error);
     } finally {
       await next?.dispose();
+    }
+  }
+
+  bool get _canTrack => widget.source == null || widget.lessons.every((l) => l['id'] != 'intro');
+
+  Future<void> _setDone(String id, bool done, {bool quiet = false}) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await Api.instance.setProgress(id, done);
+      if (!mounted) return;
+      setState(() => done ? _done.add(id) : _done.remove(id));
+      if (!quiet) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(done ? 'Marked as completed ✓' : 'Marked as not completed'), duration: const Duration(seconds: 2)));
+      }
+    } catch (error) {
+      if (mounted && !quiet) showAcademyError(context, error);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Watching to (nearly) the end marks the lesson completed automatically.
+  void _watchForEnd() {
+    final c = _controller;
+    if (c == null || !_canTrack) return;
+    final v = c.value;
+    final id = '${_lesson['id']}';
+    if (v.duration.inSeconds < 5 || _done.contains(id) || _autoMarked == id) return;
+    if (v.position.inMilliseconds >= v.duration.inMilliseconds * .95) {
+      _autoMarked = id;
+      unawaited(_setDone(id, true));
     }
   }
 
@@ -738,6 +787,21 @@ class _LessonPlayerState extends State<_LessonPlayer> {
                   const SizedBox(height: 6),
                   Text(label(_lesson, 'description'), style: TextStyle(color: blueGrey, height: 1.4)),
                 ],
+                if (_canTrack) ...[
+                  const SizedBox(height: 10),
+                  _done.contains('${_lesson['id']}')
+                      ? FilledButton.tonalIcon(
+                          onPressed: _saving ? null : () => _setDone('${_lesson['id']}', false),
+                          style: FilledButton.styleFrom(backgroundColor: okBg, foregroundColor: okFg),
+                          icon: const Icon(Icons.check_circle),
+                          label: const Text('Completed · tap to undo'),
+                        )
+                      : OutlinedButton.icon(
+                          onPressed: _saving ? null : () => _setDone('${_lesson['id']}', true),
+                          icon: const Icon(Icons.check_circle_outline),
+                          label: const Text('Mark as completed'),
+                        ),
+                ],
                 const SizedBox(height: 10),
                 Row(children: [
                   Expanded(
@@ -791,7 +855,10 @@ class _LessonPlayerState extends State<_LessonPlayer> {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(fontWeight: i == _index ? FontWeight.w800 : FontWeight.w600, color: ink)),
                             ),
-                            if (i == _index) Icon(Icons.equalizer, color: blue),
+                            if (i == _index)
+                              Icon(Icons.equalizer, color: blue)
+                            else if (_done.contains('${widget.lessons[i]['id']}'))
+                              Icon(Icons.check_circle, color: okFg, size: 20),
                           ]),
                         ),
                       ),

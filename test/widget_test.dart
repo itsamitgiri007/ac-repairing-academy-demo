@@ -2,6 +2,7 @@ import 'package:ac_repairing_academy/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -111,5 +112,27 @@ void main() {
     await tester.pump();
     expect(find.text('Create your account'), findsOneWidget);
     expect(find.text('Your name'), findsOneWidget);
+  });
+
+  test('profile photos are shrunk to a small square JPEG', () async {
+    final photo = img.Image(width: 1600, height: 900);
+    for (var y = 0; y < 900; y++) {
+      for (var x = 0; x < 1600; x++) {
+        photo.setPixelRgb(x, y, x % 256, y % 256, (x * y) % 256);
+      }
+    }
+    final big = img.encodePng(photo);
+    final small = await compressAvatar(big);
+    final out = img.decodeJpg(small)!;
+    expect(out.width, 256);
+    expect(out.height, 256);
+    expect(small.length, lessThan(80 * 1024));
+  });
+
+  test('course progress comes from completedLessons', () {
+    final c = Course.fromData('x', {'title': 'T', 'lessons': 4, 'completedLessons': 1});
+    expect(c.completedLessons, 1);
+    expect(c.progress, .25);
+    expect(Course.fromData('y', {'title': 'T', 'lessons': 4}).progress, isNull);
   });
 }

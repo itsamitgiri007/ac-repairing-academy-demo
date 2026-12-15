@@ -16,6 +16,7 @@ class SessionUser {
   final String id, email, name, role;
   final String phone, city, state, experience;
   final bool onboarded, hasPassword, google;
+  final String avatarUrl;
   const SessionUser(this.id, this.email, this.name, this.role,
       {this.phone = '',
       this.city = '',
@@ -23,7 +24,8 @@ class SessionUser {
       this.experience = '',
       this.onboarded = true,
       this.hasPassword = true,
-      this.google = false});
+      this.google = false,
+      this.avatarUrl = ''});
   bool get isAdmin => role == 'admin';
   factory SessionUser.fromJson(AcademyData j) => SessionUser(
         '${j['id']}',
@@ -37,6 +39,7 @@ class SessionUser {
         onboarded: j['onboarded'] != false,
         hasPassword: j['hasPassword'] != false,
         google: j['google'] == true,
+        avatarUrl: '${j['avatarUrl'] ?? ''}',
       );
 }
 
@@ -111,6 +114,13 @@ class Api {
   Future<void> updateMe(AcademyData fields) async {
     final out = await call('PATCH', '/api/v1/me', body: fields);
     session.value = SessionUser.fromJson(out['user'] as AcademyData);
+  }
+
+  /// Marks a lesson completed (or not). Returns {completedLessons, totalLessons}.
+  Future<AcademyData> setProgress(String lessonId, bool completed) async {
+    final out = await call('PUT', '/api/v1/lessons/$lessonId/progress', body: {'completed': completed});
+    contentVersion.value++;
+    return out;
   }
 
   Future<void> changePassword(String current, String next) async =>

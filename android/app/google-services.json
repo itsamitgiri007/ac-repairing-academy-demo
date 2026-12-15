@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "236721762698",
+    "project_id": "ac-appliance-academy-4c187",
+    "storage_bucket": "ac-appliance-academy-4c187.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:236721762698:android:953a7cb96838d96f255873",
+        "android_client_info": {
+          "package_name": "com.bairasi.acacademy"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCIS5BJmdg3Rgl6FZcZoDm7By0vG3FHhto"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

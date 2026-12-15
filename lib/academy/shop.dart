@@ -205,6 +205,9 @@ class ShopTile extends StatelessWidget {
                 Text(label(course, 'title'),
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: ink)),
                 const SizedBox(height: 6),
+                if (enrolled && course['completedLessons'] is num && lessons > 0)
+                  ProgressLine(done: (course['completedLessons'] as num).toInt(), total: lessons, compact: true)
+                else
                 Row(children: [
                   Icon(Icons.play_circle_outline, size: 15, color: blue),
                   const SizedBox(width: 4),

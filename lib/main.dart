@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -11,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:image/image.dart' as img;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
@@ -87,6 +89,9 @@ class Course {
   final String? thumbnailUrl;
   final int order;
 
+  /// Lessons the student finished (null for admins / unknown).
+  final int? completedLessons;
+
   const Course(
     this.title,
     this.subtitle,
@@ -96,7 +101,11 @@ class Course {
     this.id,
     this.thumbnailUrl,
     this.order = 0,
+    this.completedLessons,
   });
+
+  /// 0..1 share of finished lessons, or null when unknown.
+  double? get progress => completedLessons == null || lessons == 0 ? null : (completedLessons! / lessons).clamp(0, 1).toDouble();
 
   factory Course.fromData(String id, Map<String, dynamic> data) {
     return Course(
@@ -110,6 +119,7 @@ class Course {
           ? data['thumbnailUrl'] as String
           : null,
       order: _catalogueNumber(data['order']),
+      completedLessons: data['completedLessons'] is num ? (data['completedLessons'] as num).toInt() : null,
     );
   }
 }
@@ -475,15 +485,10 @@ class _MainShellState extends State<MainShell> {
                 gradient: const LinearGradient(colors: [brandNavy, Color(0xFF1976D2)]),
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  CircleAvatar(
-                    radius: 24,
-                    backgroundColor: Colors.white24,
-                    child: Text(name.characters.first.toUpperCase(),
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20)),
-                  ),
-                  const Spacer(),
-                  const Icon(Icons.chevron_right, color: Colors.white70),
+                const Row(children: [
+                  UserAvatar(radius: 26, onBrand: true),
+                  Spacer(),
+                  Icon(Icons.chevron_right, color: Colors.white70),
                 ]),
                 const SizedBox(height: 10),
                 Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17)),
@@ -586,7 +591,7 @@ class _MainShellState extends State<MainShell> {
         ),
         IconButton(
           tooltip: 'My profile',
-          icon: const Icon(Icons.account_circle_outlined),
+          icon: const UserAvatar(radius: 15),
           onPressed: () => _openProfile(context),
         ),
       ],
@@ -726,7 +731,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   _emptyCourses(isAdmin)
                 else
                   SizedBox(
-                    height: 232,
+                    height: 244,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: mine.length,
@@ -1037,6 +1042,9 @@ class CourseCard extends StatelessWidget {
           Text(course.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: blueGrey, fontSize: 11)),
         ],
         const SizedBox(height: 7),
+        if (course.completedLessons != null && course.lessons > 0) ...[
+          ProgressLine(done: course.completedLessons!, total: course.lessons, compact: true),
+        ] else
         Row(children: [
           Icon(Icons.play_circle_outline, size: 14, color: blue),
           const SizedBox(width: 4),
@@ -1107,13 +1115,20 @@ class ProfileScreen extends StatelessWidget {
     return ListView(padding: const EdgeInsets.all(20), children: [
       readable(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Center(
-          child: CircleAvatar(
-            radius: 42,
-            backgroundColor: paleBlue,
-            child: Text(name.characters.first.toUpperCase(), style: TextStyle(color: blue, fontSize: 34, fontWeight: FontWeight.w800)),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => changeAvatar(context),
+            child: Stack(children: [
+              const UserAvatar(radius: 46),
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: CircleAvatar(radius: 15, backgroundColor: blue, child: const Icon(Icons.photo_camera, size: 16, color: Colors.white)),
+              ),
+            ]),
           ),
         ),
-        const SizedBox(height: 12),
+        Center(child: TextButton(onPressed: () => changeAvatar(context), child: const Text('Change photo'))),
         Center(child: Text(name, style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold, color: ink))),
         Center(child: Text(email, style: TextStyle(color: blueGrey))),
         const SizedBox(height: 6),

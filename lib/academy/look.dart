@@ -227,3 +227,118 @@ class Thumb extends StatelessWidget {
     );
   }
 }
+
+/// The signed-in user's photo (or initial). Updates when the session changes.
+class UserAvatar extends StatelessWidget {
+  final double radius;
+  final bool onBrand; // drawn on the blue drawer header
+  const UserAvatar({super.key, this.radius = 20, this.onBrand = false});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<SessionUser?>(
+        valueListenable: Api.instance.session,
+        builder: (context, user, _) {
+          final name = (user?.name ?? '').trim();
+          final initial = Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+              style: TextStyle(color: onBrand ? Colors.white : blue, fontWeight: FontWeight.w800, fontSize: radius * .8));
+          final url = user?.avatarUrl ?? '';
+          return CircleAvatar(
+            radius: radius,
+            backgroundColor: onBrand ? Colors.white24 : paleBlue,
+            foregroundImage: validMediaUrl(url) ? NetworkImage(url) : null,
+            onForegroundImageError: validMediaUrl(url) ? (_, __) {} : null,
+            child: initial,
+          );
+        },
+      );
+}
+
+/// Shrinks a photo to a 256 × 256 centre-cropped JPEG (about 15–30 KB) so
+/// profile pictures cost almost no storage. Runs off the UI thread.
+Future<Uint8List> compressAvatar(Uint8List bytes) => Isolate.run(() => _compressAvatar(bytes));
+
+Uint8List _compressAvatar(Uint8List bytes) {
+  final decoded = img.decodeImage(bytes);
+  if (decoded == null) throw const AcademyException('This file is not a photo we can read. Use a JPG or PNG.');
+  final oriented = img.bakeOrientation(decoded);
+  final side = min(oriented.width, oriented.height);
+  final square = img.copyCrop(oriented,
+      x: (oriented.width - side) ~/ 2, y: (oriented.height - side) ~/ 2, width: side, height: side);
+  final small = img.copyResize(square, width: 256, height: 256, interpolation: img.Interpolation.average);
+  return Uint8List.fromList(img.encodeJpg(small, quality: 78));
+}
+
+/// Lets the user pick, replace or remove their profile photo.
+Future<void> changeAvatar(BuildContext context) async {
+  final hasPhoto = (Api.instance.session.value?.avatarUrl ?? '').isNotEmpty;
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          leading: Icon(Icons.photo_library_outlined, color: blue),
+          title: Text(hasPhoto ? 'Change photo' : 'Add a photo'),
+          onTap: () => Navigator.pop(context, 'pick'),
+        ),
+        if (hasPhoto)
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: Color(0xFFD93025)),
+            title: const Text('Remove photo'),
+            onTap: () => Navigator.pop(context, 'remove'),
+          ),
+        const SizedBox(height: 8),
+      ]),
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    if (choice == 'remove') {
+      await Api.instance.updateMe({'avatarUploadId': ''});
+      messenger.showSnackBar(const SnackBar(content: Text('Photo removed.')));
+      return;
+    }
+    final picked = await FilePicker.pickFile(type: FileType.image);
+    if (picked == null || picked.path == null) return;
+    final raw = await File(picked.path!).readAsBytes();
+    if (raw.length > 25 * 1024 * 1024) throw const AcademyException('This photo is too large (max 25 MB).');
+    messenger.showSnackBar(const SnackBar(content: Text('Uploading photo…'), duration: Duration(seconds: 20)));
+    final small = await compressAvatar(raw);
+    final tmp = File('${Directory.systemTemp.path}/avatar_${DateTime.now().millisecondsSinceEpoch}.jpg');
+    await tmp.writeAsBytes(small, flush: true);
+    try {
+      final id = await Api.instance.upload(tmp, 'avatar', 'image/jpeg');
+      await Api.instance.updateMe({'avatarUploadId': id});
+    } finally {
+      unawaited(tmp.delete().catchError((_) => tmp));
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('Photo updated (${(small.length / 1024).ceil()} KB).')));
+  } catch (error) {
+    messenger.hideCurrentSnackBar();
+    if (context.mounted) showAcademyError(context, error);
+  }
+}
+
+/// Thin progress bar with a label, e.g. "3 of 12 lessons · 25%".
+class ProgressLine extends StatelessWidget {
+  final int done, total;
+  final bool compact;
+  const ProgressLine({super.key, required this.done, required this.total, this.compact = false});
+  @override
+  Widget build(BuildContext context) {
+    final p = total == 0 ? 0.0 : (done / total).clamp(0, 1).toDouble();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: LinearProgressIndicator(value: p, minHeight: compact ? 5 : 8, backgroundColor: line, color: p >= 1 ? okFg : blue),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        p >= 1 ? 'Completed · $total of $total lessons' : '$done of $total lessons done · ${(p * 100).round()}%',
+        style: TextStyle(fontSize: compact ? 11 : 12, color: p >= 1 ? okFg : blueGrey, fontWeight: FontWeight.w600),
+      ),
+    ]);
+  }
+}

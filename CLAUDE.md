@@ -39,6 +39,9 @@ Guide for developers and AI coding tools. Read this first.
 - **Branding:** app name "RK Home Appliances Training Institute" (`appName`, `android:label`).
 - **Shop:** lessons without a video are drafts on the server and are shown in the course details as "Coming soon"; `comingSoon` counts come from the catalog API.
 - **Onboarding:** a student with `onboarded=false` (new account, Google or email) sees `ProfileForm(onboarding: true)` before the app.
+- **Progress:** "Mark as completed" in the player (auto at 95 % watched); ✓ on lessons, progress bars on course cards, course page and Explore tiles (`ProgressLine`).
+- **Profile photo:** tap the avatar in Profile; `compressAvatar` makes a 256 px JPEG (~20 KB, `package:image`, off the UI thread) before upload.
+- **Sharing the app:** send `https://ac.bairasi.com/download` (always the newest published APK). Everyone who installed it gets later releases through the in-app update prompt, as long as every APK is signed with the same release key and has a higher `+N`.
 - **Player:** speeds 0.5–3× plus a custom slider; skip step 5/10/15/30 s (settings sheet) and double-tap left/right; auto-rotate (turn sideways → full screen) can be switched off; all saved on the device.
   - Seeking/start delay depended on the file: the server now re-packs uploads with ffmpeg faststart (see the backend CLAUDE.md).
 - Admins can upload from the app **or** the web portal. Both use the same API.
@@ -59,9 +62,9 @@ Guide for developers and AI coding tools. Read this first.
 |---|---|
 | API URL | `--dart-define=API_BASE_URL=...`, default `https://ac.bairasi.com` in `api.dart` |
 | Package id | `com.bairasi.acacademy` (`android/app/build.gradle.kts`). **Never change after release.** |
-| Version | `pubspec.yaml` `version: 1.3.0+4`; the `+N` is the versionCode used by the update check |
+| Version | `pubspec.yaml` `version: 1.4.1+6`; the `+N` is the versionCode used by the update check |
 | Google sign-in | no app config: the Web client id comes from the server (`GOOGLE_CLIENT_IDS`). Console steps: [GOOGLE_SETUP.md](GOOGLE_SETUP.md) |
-| Firebase Analytics | optional: add `android/app/google-services.json` and rebuild (the Gradle plugin is applied only when the file exists) |
+| Firebase Analytics | on: `android/app/google-services.json` (project `ac-appliance-academy-4c187`) is committed; the Gradle plugin is applied only when the file exists |
 
 ### Changing the domain (`ac.bairasi.com` is temporary)
 
