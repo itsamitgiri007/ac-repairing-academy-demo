@@ -65,6 +65,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         const _AdminStudents(activeOnly: true)),
                     _metric('Inactive', s['inactiveStudents'], Icons.person_off_outlined,
                         const _AdminStudents(activeOnly: false)),
+                    _metric('Payments to verify', s['pendingPayments'], Icons.receipt_long_outlined,
+                        const MyPaymentsScreen(admin: true)),
+                    _metric('Unread support', s['unreadTickets'], Icons.support_agent_outlined,
+                        const SupportScreen(admin: true)),
+                    _metric('Installs (7 days)', s['installs7d'], Icons.download_outlined, const _AdminStudents()),
+                    _metric('Active (7 days)', s['activeUsers7d'], Icons.trending_up, const _AdminStudents()),
                   ]),
                   if (snap.hasError) Text(adminDiagnostic(snap.error)),
                 ]);
@@ -73,6 +79,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             const SizedBox(height: 18),
             _link('Courses, videos and PDF notes', Icons.video_library_outlined, const _AdminCourses()),
             _link('Students and enrolments', Icons.groups_outlined, const _AdminStudents()),
+            _link('Payments (UPI) to verify', Icons.receipt_long_outlined, const MyPaymentsScreen(admin: true)),
+            _link('Support inbox', Icons.support_agent_outlined, const SupportScreen(admin: true)),
             const SizedBox(height: 10),
             const Text(
               'Tip: large uploads and app releases are easier from the web portal: '

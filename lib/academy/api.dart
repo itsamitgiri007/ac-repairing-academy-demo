@@ -14,10 +14,30 @@ const _apiPinning = bool.fromEnvironment('API_PINNING', defaultValue: true);
 
 class SessionUser {
   final String id, email, name, role;
-  const SessionUser(this.id, this.email, this.name, this.role);
+  final String phone, city, state, experience;
+  final bool onboarded, hasPassword, google;
+  const SessionUser(this.id, this.email, this.name, this.role,
+      {this.phone = '',
+      this.city = '',
+      this.state = '',
+      this.experience = '',
+      this.onboarded = true,
+      this.hasPassword = true,
+      this.google = false});
   bool get isAdmin => role == 'admin';
   factory SessionUser.fromJson(AcademyData j) => SessionUser(
-      '${j['id']}', '${j['email']}', '${j['name'] ?? ''}', '${j['role']}');
+        '${j['id']}',
+        '${j['email']}',
+        '${j['name'] ?? ''}',
+        '${j['role']}',
+        phone: '${j['phone'] ?? ''}',
+        city: '${j['city'] ?? ''}',
+        state: '${j['state'] ?? ''}',
+        experience: '${j['experience'] ?? ''}',
+        onboarded: j['onboarded'] != false,
+        hasPassword: j['hasPassword'] != false,
+        google: j['google'] == true,
+      );
 }
 
 /// Single entry point to the Go backend. Holds the session, refreshes the
@@ -82,6 +102,17 @@ class Api {
           body: {'email': email, 'password': password, 'name': name},
           auth: false));
 
+  /// Signs in with a Google ID token (see profile.dart for the Google flow).
+  Future<void> loginWithGoogle(String idToken) async => _adopt(await _send(
+      'POST', '/api/v1/auth/google',
+      body: {'idToken': idToken}, auth: false));
+
+  /// Updates the profile (onboarding answers) and the cached session user.
+  Future<void> updateMe(AcademyData fields) async {
+    final out = await call('PATCH', '/api/v1/me', body: fields);
+    session.value = SessionUser.fromJson(out['user'] as AcademyData);
+  }
+
   Future<void> changePassword(String current, String next) async =>
       _adopt(await call('POST', '/api/v1/me/password',
           body: {'currentPassword': current, 'newPassword': next}));
@@ -133,6 +164,10 @@ class Api {
 
   /// Unauthenticated GET (used by the update check before sign-in).
   Future<AcademyData> publicGet(String path) => _send('GET', path, auth: false);
+
+  /// Unauthenticated POST (install ping).
+  Future<AcademyData> publicPost(String path, Object body) =>
+      _send('POST', path, body: body, auth: false);
 
   /// Authenticated JSON call. Refreshes the access token once on expiry.
   Future<AcademyData> call(String method, String path, {Object? body}) async {
@@ -199,13 +234,14 @@ class Api {
   }
 
   /// Uploads a local file straight to R2 through signed part URLs and returns
-  /// the upload id to attach to a lesson / note / course / release.
-  /// [kind]: video | pdf | image | apk.
+  /// the upload id to attach to a lesson / note / course / release / message.
+  /// [kind]: video | pdf | image | apk (admins) or attachment (anyone).
   Future<String> upload(File file, String kind, String contentType,
       {void Function(double progress)? onProgress,
       bool Function()? cancelled}) async {
     final size = await file.length();
-    final start = await call('POST', '/api/v1/admin/uploads', body: {
+    final base = session.value?.isAdmin == true ? '/api/v1/admin/uploads' : '/api/v1/uploads';
+    final start = await call('POST', base, body: {
       'kind': kind,
       'fileName': file.uri.pathSegments.last,
       'contentType': contentType,
@@ -251,11 +287,11 @@ class Api {
         sent += length;
         done.add({'partNumber': number, 'etag': etag});
       }
-      await call('POST', '/api/v1/admin/uploads/$id/complete', body: {'parts': done});
+      await call('POST', '$base/$id/complete', body: {'parts': done});
       onProgress?.call(1);
       return id;
     } catch (_) {
-      unawaited(call('DELETE', '/api/v1/admin/uploads/$id').catchError((_) => <String, dynamic>{}));
+      unawaited(call('DELETE', '$base/$id').catchError((_) => <String, dynamic>{}));
       rethrow;
     } finally {
       r2.close(force: true);

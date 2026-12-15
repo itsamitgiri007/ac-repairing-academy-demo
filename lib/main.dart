@@ -1,23 +1,32 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 part 'academy/admin.dart';
 part 'academy/api.dart';
 part 'academy/catalogue.dart';
+part 'academy/profile.dart';
 part 'academy/service.dart';
+part 'academy/shop.dart';
 part 'academy/student.dart';
+part 'academy/support.dart';
 part 'academy/update.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(Analytics.init());
   runApp(const AcademyApp());
 }
 
@@ -158,6 +167,7 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         await Api.instance.login(email, password);
       }
+      Analytics.login('password');
     } on AcademyException catch (error) {
       _showMessage(error.message);
     } catch (error) {
@@ -239,6 +249,12 @@ class _LoginScreenState extends State<LoginScreen> {
                       style: const TextStyle(color: Colors.blueGrey),
                     ),
                     const SizedBox(height: 22),
+                    GoogleSignInButton(
+                      busy: _isLoading,
+                      onBusy: (b) {
+                        if (mounted) setState(() => _isLoading = b);
+                      },
+                    ),
                     if (_isRegistering) ...[
                       TextField(
                         controller: _nameController,
@@ -385,7 +401,7 @@ class _MainShellState extends State<MainShell> {
         _coursesStream = watchCatalogue();
       });
 
-  int get _notesIndex => widget.isAdmin ? 3 : 2;
+  int get _notesIndex => 3;
 
   void _select(int tab) => setState(() {
         selected = tab;
@@ -410,6 +426,7 @@ class _MainShellState extends State<MainShell> {
         onCourse: openCourse,
         onNotes: () => _select(_notesIndex),
         onLibrary: _openLibrary,
+        onExplore: () => _select(2),
       ),
       CoursesScreen(
         coursesStream: _coursesStream,
@@ -417,7 +434,7 @@ class _MainShellState extends State<MainShell> {
         onRetry: _retryCourses,
         onCourse: openCourse,
       ),
-      if (isAdmin) const AdminDashboardScreen(),
+      if (isAdmin) const AdminDashboardScreen() else const ExploreScreen(),
       StudentLibraryScreen(
           isAdmin: isAdmin,
           notesOnly: true,
@@ -442,7 +459,12 @@ class _MainShellState extends State<MainShell> {
         const NavigationDestination(
             icon: Icon(Icons.admin_panel_settings_outlined),
             selectedIcon: Icon(Icons.admin_panel_settings),
-            label: 'Admin'),
+            label: 'Admin')
+      else
+        const NavigationDestination(
+            icon: Icon(Icons.storefront_outlined),
+            selectedIcon: Icon(Icons.storefront),
+            label: 'Explore'),
       const NavigationDestination(
           icon: Icon(Icons.description_outlined),
           selectedIcon: Icon(Icons.description),
@@ -482,6 +504,7 @@ class HomeScreen extends StatelessWidget {
   final ValueChanged<Course> onCourse;
   final VoidCallback onNotes;
   final VoidCallback onLibrary;
+  final VoidCallback onExplore;
 
   const HomeScreen({
     super.key,
@@ -491,6 +514,7 @@ class HomeScreen extends StatelessWidget {
     required this.onCourse,
     required this.onNotes,
     required this.onLibrary,
+    required this.onExplore,
   });
 
   @override
@@ -610,7 +634,7 @@ class HomeScreen extends StatelessWidget {
                           const SizedBox(height: 12),
                           FilledButton.icon(
                             onPressed: firstCourse == null
-                                ? null
+                                ? (isAdmin ? null : onExplore)
                                 : () => onCourse(firstCourse),
                             style: FilledButton.styleFrom(
                               backgroundColor: Colors.white,
@@ -619,7 +643,9 @@ class HomeScreen extends StatelessWidget {
                             ),
                             icon:
                                 const Icon(Icons.play_arrow_rounded, size: 19),
-                            label: const Text('Start learning'),
+                            label: Text(firstCourse == null && !isAdmin
+                                ? 'Explore courses'
+                                : 'Start learning'),
                           ),
                         ],
                       ),
@@ -658,7 +684,20 @@ class HomeScreen extends StatelessWidget {
                   decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(16)),
-                  child: Text(isAdmin ? 'No courses yet.' : _noAssignedCourses),
+                  child: isAdmin
+                      ? const Text('No courses yet.')
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('You have not joined a course yet.'),
+                            const SizedBox(height: 8),
+                            FilledButton.icon(
+                              onPressed: onExplore,
+                              icon: const Icon(Icons.storefront_outlined),
+                              label: const Text('Explore courses'),
+                            ),
+                          ],
+                        ),
                 )
               else
                 SizedBox(
@@ -708,6 +747,21 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 22),
+              if (!isAdmin) ...[
+                OutlinedButton.icon(
+                  onPressed: onExplore,
+                  icon: const Icon(Icons.storefront_outlined),
+                  label: const Text('Explore all courses'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const SupportScreen())),
+                  icon: const Icon(Icons.support_agent_outlined),
+                  label: const Text('Help & support'),
+                ),
+                const SizedBox(height: 8),
+              ],
               OutlinedButton.icon(
                 onPressed: onLibrary,
                 icon: const Icon(Icons.school_outlined),
@@ -1000,17 +1054,24 @@ class ProfileScreen extends StatelessWidget {
   }
 
   Future<void> _changePassword(BuildContext context) async {
+    final hasPassword = Api.instance.session.value?.hasPassword ?? true;
     final current = TextEditingController(), next = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Change password'),
+        title: Text(hasPassword ? 'Change password' : 'Set a password'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(
-              controller: current,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Current password')),
-          const SizedBox(height: 10),
+          if (hasPassword) ...[
+            TextField(
+                controller: current,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Current password')),
+            const SizedBox(height: 10),
+          ] else
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: Text('You sign in with Google. A password lets you also sign in with your email.'),
+            ),
           TextField(
               controller: next,
               obscureText: true,
@@ -1091,6 +1152,23 @@ class ProfileScreen extends StatelessWidget {
             title: const Text('My learning'),
             onTap: onLibrary,
           ),
+          if (!isAdmin) ...[
+            ListTile(
+              leading: const Icon(Icons.edit_outlined, color: blue),
+              title: const Text('Edit profile'),
+              subtitle: Text([user?.phone.isNotEmpty == true ? '+${user!.phone}' : '', user?.city ?? '']
+                  .where((e) => e.isNotEmpty)
+                  .join(' · ')),
+              onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const ProfileForm())),
+            ),
+            ListTile(
+              leading: const Icon(Icons.receipt_long_outlined, color: blue),
+              title: const Text('My payments'),
+              onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const MyPaymentsScreen())),
+            ),
+          ],
           ListTile(
             leading: const Icon(Icons.system_update_outlined, color: blue),
             title: const Text('Check for updates'),
@@ -1102,26 +1180,14 @@ class ProfileScreen extends StatelessWidget {
           ),
           ListTile(
             leading: const Icon(Icons.password_outlined, color: blue),
-            title: const Text('Change password'),
+            title: Text((user?.hasPassword ?? true) ? 'Change password' : 'Set a password'),
             onTap: () => _changePassword(context),
           ),
           ListTile(
             leading: const Icon(Icons.support_agent_outlined, color: blue),
-            title: const Text('Help & support'),
-            onTap: () => showDialog<void>(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: const Text('Help & support'),
-                content: SelectableText(_supportEmail.isEmpty
-                    ? 'Contact the academy staff through your enrolment contact for account or course assistance.'
-                    : 'For course or account assistance, email $_supportEmail.'),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Close'))
-                ],
-              ),
-            ),
+            title: Text(isAdmin ? 'Support inbox' : 'Help & support'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => SupportScreen(admin: isAdmin))),
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(

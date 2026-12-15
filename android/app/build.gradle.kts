@@ -56,3 +56,10 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// Firebase Analytics is optional: drop the google-services.json from the Firebase
+// console into android/app/ and rebuild. Without the file the plugin is not
+// applied and the app skips Firebase (our own stats still work).
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}

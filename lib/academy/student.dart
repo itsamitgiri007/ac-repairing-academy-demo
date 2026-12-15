@@ -206,8 +206,15 @@ class _LessonPlayer extends StatefulWidget {
   final Course course;
   final List<AcademyData> lessons;
   final int start;
+
+  /// Where the signed video URL comes from. Default: the lesson video
+  /// endpoint (enrolled students, or free-preview lessons for anyone).
+  final Future<AcademyData> Function(AcademyData lesson)? source;
   const _LessonPlayer(
-      {required this.course, required this.lessons, required this.start});
+      {required this.course,
+      required this.lessons,
+      required this.start,
+      this.source});
   @override
   State<_LessonPlayer> createState() => _LessonPlayerState();
 }
@@ -219,7 +226,8 @@ class _LessonPlayerState extends State<_LessonPlayer> {
   Timer? _mediaExpiry;
   Route<void>? _fullscreenRoute;
   int _generation = 0;
-  double _speed = 1;
+  static double _speed = 1; // kept for the whole app session
+  static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
   bool _switching = false;
   AcademyData get _lesson => widget.lessons[_index];
 
@@ -240,8 +248,10 @@ class _LessonPlayerState extends State<_LessonPlayer> {
     await old?.dispose();
     VideoPlayerController? next;
     try {
-      final result = await AcademyService.request('video',
-          {'courseId': widget.course.id, 'itemId': _lesson['id']});
+      final result = widget.source != null
+          ? await widget.source!(_lesson)
+          : await AcademyService.request('video',
+              {'courseId': widget.course.id, 'itemId': _lesson['id']});
       final source = label(result, 'url');
       if (!validMediaUrl(source)) {
         throw const AcademyException('The video address is invalid.');
@@ -251,6 +261,11 @@ class _LessonPlayerState extends State<_LessonPlayer> {
       await next.initialize();
       await next.setPlaybackSpeed(_speed);
       if (!mounted || request != _generation) return;
+      unawaited(next.play());
+      Analytics.event('video_play', {
+        'course': widget.course.title,
+        'lesson': label(_lesson, 'title'),
+      });
       final expiresAt = result['expiresAt'] as int?;
       if (expiresAt == null) {
         setState(() => _controller = next);
@@ -354,17 +369,22 @@ class _LessonPlayerState extends State<_LessonPlayer> {
                       icon: const Icon(Icons.forward_10)),
                   PopupMenuButton<double>(
                     tooltip: 'Playback speed',
-                    initialValue: _speed,
                     child: Padding(
                         padding: const EdgeInsets.all(10),
-                        child: Text('$_speed×')),
+                        child: Text('${_fmtSpeed(_speed)}×',
+                            style: const TextStyle(fontWeight: FontWeight.w700))),
                     itemBuilder: (_) => [
-                      for (final speed in [0.75, 1.0, 1.25, 1.5, 2.0])
-                        PopupMenuItem(value: speed, child: Text('$speed×'))
+                      for (final speed in _speeds)
+                        CheckedPopupMenuItem(
+                            value: speed,
+                            checked: speed == _speed,
+                            child: Text(speed == 1 ? 'Normal (1×)' : '${_fmtSpeed(speed)}×')),
+                      const PopupMenuDivider(),
+                      const PopupMenuItem(value: -1, child: Text('Custom…')),
                     ],
                     onSelected: (speed) async {
-                      await controller.setPlaybackSpeed(speed);
-                      if (mounted) setState(() => _speed = speed);
+                      if (speed < 0) speed = await _customSpeed(context) ?? _speed;
+                      await _setSpeed(controller, speed);
                     },
                   ),
                   IconButton(
@@ -379,6 +399,56 @@ class _LessonPlayerState extends State<_LessonPlayer> {
           ]);
         },
       );
+
+  static String _fmtSpeed(double s) =>
+      s == s.roundToDouble() ? s.toStringAsFixed(0) : s.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
+
+  Future<void> _setSpeed(VideoPlayerController controller, double speed) async {
+    speed = (speed * 20).round() / 20; // 0.05 steps
+    speed = speed.clamp(0.25, 3.0).toDouble();
+    try {
+      await controller.setPlaybackSpeed(speed);
+      if (mounted) setState(() => _speed = speed);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('This speed is not supported on this phone.')));
+      }
+    }
+  }
+
+  Future<double?> _customSpeed(BuildContext context) {
+    var value = _speed;
+    return showDialog<double>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, set) => AlertDialog(
+          title: const Text('Playback speed'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('${_fmtSpeed(value)}×',
+                style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: navy)),
+            Slider(
+              value: value,
+              min: 0.25,
+              max: 3,
+              divisions: 55,
+              label: '${_fmtSpeed(value)}×',
+              onChanged: (v) => set(() => value = (v * 20).round() / 20),
+            ),
+            const Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text('0.25×', style: TextStyle(color: blueGrey, fontSize: 12)),
+              Text('3×', style: TextStyle(color: blueGrey, fontSize: 12)),
+            ]),
+          ]),
+          actions: [
+            TextButton(onPressed: () => set(() => value = 1), child: const Text('Reset')),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(context, value), child: const Text('Apply')),
+          ],
+        ),
+      ),
+    );
+  }
 
   Future<void> _seek(VideoPlayerController controller, int seconds) async {
     final value = controller.value;

@@ -22,11 +22,20 @@ Guide for developers and AI coding tools. Read this first.
 | `lib/academy/service.dart` | `AcademyService.request(action)` adapter used by older screens, error helpers, `AcademySession` (login / inactive / main gate, silent update check) |
 | `lib/academy/catalogue.dart` | `watchCatalogue()` stream: reloads on `contentVersion` changes and when an enrolment expires |
 | `lib/academy/student.dart` | course content, video player (`_LessonPlayer`), PDF viewer (`_PdfScreen`, native renderer) |
-| `lib/academy/admin.dart` | in-app admin: dashboard, courses → lessons (video upload) / PDF notes, students (create, activate, reset password, enrolments) |
+| `lib/academy/admin.dart` | in-app admin: dashboard, courses → lessons (video upload) / PDF notes, students (create, activate, reset password, enrolments), links to payments + support inbox |
+| `lib/academy/shop.dart` | **Explore** tab: course search, course details (intro video, demo images, description, policy, curriculum, free previews, price plans), UPI pay screen (QR, `upi://pay` deep link, UPI ID copy, WhatsApp), "I have paid" proof upload, payments list (students: own; admins: approve/reject) |
+| `lib/academy/support.dart` | Help & support: conversations with attachments (≤ 3 images/PDFs, 5 MB), same screens as the admin inbox |
+| `lib/academy/profile.dart` | Google sign-in (`GoogleAuth`, button), onboarding / edit profile form (`ProfileForm`), `Analytics` (Firebase if configured + install ping), `openExternal`/WhatsApp links |
 | `lib/academy/update.dart` | "Check for updates": asks the API, downloads the APK, opens the Android installer (or the Play Store) |
 | `android/app/src/main/kotlin/com/bairasi/acacademy/MainActivity.kt` | `FLAG_SECURE` (blocks screenshots and screen recording), PDF renderer channel `ac_repairing_academy/pdf`, update channel `ac_repairing_academy/update` |
 
 - After any admin write, bump `Api.instance.contentVersion` so the student screens reload.
+- **Tabs:**
+  - students: Home · My Courses · **Explore** · Notes · Profile
+  - admins: Home · Courses · Admin · Notes · Profile
+- **Onboarding:** a student with `onboarded=false` (new account, Google or email) sees `ProfileForm(onboarding: true)` before the app.
+- **Player:** speeds 0.5–3× plus a custom slider; ±10 s seek.
+  - Seeking/start delay depended on the file: the server now re-packs uploads with ffmpeg faststart (see the backend CLAUDE.md).
 - Admins can upload from the app **or** the web portal. Both use the same API.
 
 ## Security decisions (keep them)
@@ -45,7 +54,9 @@ Guide for developers and AI coding tools. Read this first.
 |---|---|
 | API URL | `--dart-define=API_BASE_URL=...`, default `https://ac.bairasi.com` in `api.dart` |
 | Package id | `com.bairasi.acacademy` (`android/app/build.gradle.kts`). **Never change after release.** |
-| Version | `pubspec.yaml` `version: 1.1.0+2`; the `+N` is the versionCode used by the update check |
+| Version | `pubspec.yaml` `version: 1.2.0+3`; the `+N` is the versionCode used by the update check |
+| Google sign-in | no app config: the Web client id comes from the server (`GOOGLE_CLIENT_IDS`). Console steps: [GOOGLE_SETUP.md](GOOGLE_SETUP.md) |
+| Firebase Analytics | optional: add `android/app/google-services.json` and rebuild (the Gradle plugin is applied only when the file exists) |
 
 ### Changing the domain (`ac.bairasi.com` is temporary)
 
@@ -60,6 +71,11 @@ The release signing key is **not in git**. It lives in a separate folder, `ac-ac
 - `signing.env`, which holds the passwords
 
 **Back it up somewhere safe and hand it over privately.** Losing it means existing installs can never be updated.
+
+> **Handover note (2026-12):** the signing folder was transferred directly to the production team.
+> It must only ever move by private, direct transfer (USB stick or in person). **Never by email, chat or GitHub.**
+> Anyone holding it can publish updates that installed phones will accept.
+> See [HANDOVER.md](HANDOVER.md) for building the identical APK.
 
 ```powershell
 # load ACADEMY_KEYSTORE_FILE / ACADEMY_KEYSTORE_PASSWORD / ACADEMY_KEY_ALIAS / ACADEMY_KEY_PASSWORD
@@ -76,7 +92,9 @@ To ship an update:
 ## Roadmap / TODO
 
 - [ ] **Play Store:** after approval, set `UPDATE_CHANNEL=playstore` and `PLAY_STORE_URL` on the backend. In the app, remove the `REQUEST_INSTALL_PACKAGES` permission and the update `FileProvider` from `AndroidManifest.xml`, because Play forbids self-updating apps. The update check then opens the store.
-- [ ] **Google Sign-In + 2FA:** the "Continue with Google" button was removed on purpose. It needs the client's Google Cloud OAuth client and the SHA-1 of the release key (`97:81:CA:91:84:C0:7A:24:93:A7:3D:25:09:D3:AF:55:8F:B9:10:21`).
+- [x] **Google Sign-In:** built in. Switch it on with the console steps in [GOOGLE_SETUP.md](GOOGLE_SETUP.md). Release-key SHA-1: `97:81:CA:91:84:C0:7A:24:93:A7:3D:25:09:D3:AF:55:8F:B9:10:21`.
+- [ ] **Razorpay:** replace the manual UPI proof step (backend plan in its CLAUDE.md). Keep the UPI flow as a fallback.
+- [ ] 2FA for admins.
 - [ ] **Forgot password by email:** the dialog currently tells students to contact the academy (an admin resets the password in the portal or the app). Needs the backend mail API (see the backend TODO).
 - [ ] Lesson progress, certificates, offline downloads (would need DRM-style encryption).
 
@@ -88,5 +106,6 @@ To ship an update:
 - role parsing
 - course parsing
 - the login and registration screen
+- rupee formatting, plan lengths, onboarding fields and upload content types
 
 The backend has its own end-to-end test.

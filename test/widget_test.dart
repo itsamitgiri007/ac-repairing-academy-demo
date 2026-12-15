@@ -45,6 +45,41 @@ void main() {
     expect(SessionUser.fromJson({'id': '2', 'email': 'x', 'role': 'student'}).isAdmin, isFalse);
   });
 
+  test('rupee amounts use Indian digit grouping', () {
+    expect(rupees(0), '₹0');
+    expect(rupees(999), '₹999');
+    expect(rupees(2999), '₹2,999');
+    expect(rupees(125000), '₹1,25,000');
+    expect(rupees(10000000), '₹1,00,00,000');
+  });
+
+  test('plan length labels', () {
+    expect(planLength(0), 'Lifetime access');
+    expect(planLength(180), '6 months');
+    expect(planLength(365), '1 year');
+    expect(planLength(730), '2 years');
+    expect(planLength(45), '45 days');
+  });
+
+  test('session user carries onboarding and sign-in fields', () {
+    final fresh = SessionUser.fromJson({
+      'id': '3', 'email': 'g@x.y', 'role': 'student', 'onboarded': false, 'hasPassword': false, 'google': true,
+    });
+    expect(fresh.onboarded, isFalse);
+    expect(fresh.hasPassword, isFalse);
+    expect(fresh.google, isTrue);
+    // Older servers do not send the fields: treat as onboarded with a password.
+    final old = SessionUser.fromJson({'id': '4', 'email': 'o@x.y', 'role': 'student'});
+    expect(old.onboarded, isTrue);
+    expect(old.hasPassword, isTrue);
+  });
+
+  test('upload content types', () {
+    expect(contentTypeFor('/x/Proof.JPG'), 'image/jpeg');
+    expect(contentTypeFor('a.pdf'), 'application/pdf');
+    expect(contentTypeFor('v.mp4'), 'video/mp4');
+  });
+
   test('Course parses the API shape and tolerates odd values', () {
     final course = Course.fromData('6b20', {
       'title': 'AC Fundamentals',

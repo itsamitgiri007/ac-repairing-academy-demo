@@ -106,6 +106,9 @@ class _AcademySessionState extends State<AcademySession> {
                 );
               }
               if (user == null) return const LoginScreen();
+              if (!user.isAdmin && !user.onboarded) {
+                return const ProfileForm(key: ValueKey('onboarding'), onboarding: true);
+              }
               return MainShell(key: ValueKey('${user.id}-${user.role}'), isAdmin: user.isAdmin);
             },
           );

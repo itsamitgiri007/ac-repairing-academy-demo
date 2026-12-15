@@ -1,7 +1,7 @@
 part of '../main.dart';
 
 const _noAssignedCourses =
-    'No courses are assigned to you yet. Contact the academy if you expected access.';
+    'You have not joined a course yet. Open Explore to see all courses and buy one.';
 
 bool validMediaUrl(String value) {
   final uri = Uri.tryParse(value);
