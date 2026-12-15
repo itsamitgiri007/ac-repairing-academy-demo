@@ -126,7 +126,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         ],
         if (widget.mandatory) ...[
           const SizedBox(height: 8),
-          const Text('This version is required to keep using the app.',
+          Text('This version is required to keep using the app.',
               style: TextStyle(color: blueGrey)),
         ],
         if (_progress != null) ...[

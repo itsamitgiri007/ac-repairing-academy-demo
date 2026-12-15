@@ -32,7 +32,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               const SizedBox(width: 8),
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${value ?? '—'}',
-                    style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold, color: navy)),
+                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold, color: navy)),
                 Text(title),
               ]),
             ]),
@@ -46,7 +46,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           padding: const EdgeInsets.all(20),
           children: [
             Row(children: [
-              const Expanded(
+              Expanded(
                   child: Text('Admin dashboard',
                       style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: navy))),
               IconButton(tooltip: 'Refresh dashboard', onPressed: _refresh, icon: const Icon(Icons.refresh)),
@@ -82,7 +82,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             _link('Payments (UPI) to verify', Icons.receipt_long_outlined, const MyPaymentsScreen(admin: true)),
             _link('Support inbox', Icons.support_agent_outlined, const SupportScreen(admin: true)),
             const SizedBox(height: 10),
-            const Text(
+            Text(
               'Tip: large uploads and app releases are easier from the web portal: '
               '$apiBaseUrl/admin/',
               style: TextStyle(color: blueGrey, fontSize: 12),
@@ -243,7 +243,7 @@ class _RecordFormState extends State<_RecordForm> {
                 if (widget.file != null)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.attach_file, color: blue),
+                    leading: Icon(Icons.attach_file, color: blue),
                     title: Text(widget.file!.label),
                     subtitle: Text(
                       _fileError ??
@@ -317,7 +317,7 @@ Future<String?> _uploadWithProgress(BuildContext context, File file, String kind
             const SizedBox(height: 10),
             Text('${(p * 100).toStringAsFixed(0)}% · ${file.uri.pathSegments.last}'),
             const SizedBox(height: 6),
-            const Text('Keep the app open until the upload finishes.',
+            Text('Keep the app open until the upload finishes.',
                 style: TextStyle(color: blueGrey, fontSize: 12)),
           ]),
         ),
@@ -436,7 +436,7 @@ class _AdminCoursesState extends State<_AdminCourses> {
                           : Wrap(children: [
                               IconButton(
                                   tooltip: 'Edit',
-                                  icon: const Icon(Icons.edit_outlined, color: blue),
+                                  icon: Icon(Icons.edit_outlined, color: blue),
                                   onPressed: () => _edit(c)),
                               IconButton(
                                   tooltip: 'Archive',
@@ -588,7 +588,7 @@ class _AdminCourseContentState extends State<_AdminCourseContent> {
                           trailing: Wrap(children: [
                             IconButton(
                                 tooltip: 'Edit',
-                                icon: const Icon(Icons.edit_outlined, color: blue),
+                                icon: Icon(Icons.edit_outlined, color: blue),
                                 onPressed: () => _editLesson(l)),
                             IconButton(
                                 tooltip: 'Delete',
@@ -608,7 +608,7 @@ class _AdminCourseContentState extends State<_AdminCourseContent> {
                     for (final n in notes)
                       Card(
                         child: ListTile(
-                          leading: const Icon(Icons.picture_as_pdf_outlined, color: blue),
+                          leading: Icon(Icons.picture_as_pdf_outlined, color: blue),
                           title: Text(label(n, 'title')),
                           subtitle: Text(lessonTitle(label(n, 'lessonId'))),
                           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
@@ -617,7 +617,7 @@ class _AdminCourseContentState extends State<_AdminCourseContent> {
                           trailing: Wrap(children: [
                             IconButton(
                                 tooltip: 'Edit',
-                                icon: const Icon(Icons.edit_outlined, color: blue),
+                                icon: Icon(Icons.edit_outlined, color: blue),
                                 onPressed: () => _editNote(lessons, n)),
                             IconButton(
                                 tooltip: 'Delete',

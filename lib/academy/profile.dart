@@ -144,22 +144,22 @@ class _GoogleSignInButtonState extends State<GoogleSignInButton> {
               OutlinedButton.icon(
                 onPressed: widget.busy ? null : _go,
                 style: OutlinedButton.styleFrom(
-                  backgroundColor: Colors.white,
+                  backgroundColor: surface,
                   padding: const EdgeInsets.symmetric(vertical: 15),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
                 icon: const Text('G',
                     style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: Color(0xFF4285F4))),
-                label: const Text('Continue with Google',
+                label: Text('Continue with Google',
                     style: TextStyle(fontWeight: FontWeight.w600, color: ink)),
               ),
               const SizedBox(height: 14),
-              const Row(children: [
-                Expanded(child: Divider()),
+              Row(children: [
+                const Expanded(child: Divider()),
                 Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: Text('or use email', style: TextStyle(color: blueGrey, fontSize: 12))),
-                Expanded(child: Divider()),
+                const Expanded(child: Divider()),
               ]),
             ]),
           );
@@ -267,10 +267,10 @@ class _ProfileFormState extends State<ProfileForm> {
         body: SafeArea(
           child: ListView(padding: const EdgeInsets.all(20), children: [
             if (widget.onboarding) ...[
-              const Text('Tell us a little about you',
+              Text('Tell us a little about you',
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: navy)),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                   'The academy uses this to confirm your payments, help you on WhatsApp and suggest the right course.',
                   style: TextStyle(color: blueGrey)),
               const SizedBox(height: 22),
@@ -309,7 +309,7 @@ class _ProfileFormState extends State<ProfileForm> {
               onChanged: (v) => setState(() => _state = v),
             ),
             const SizedBox(height: 18),
-            const Text('Your experience with AC repair', style: TextStyle(fontWeight: FontWeight.w700, color: ink)),
+            Text('Your experience with AC repair', style: TextStyle(fontWeight: FontWeight.w700, color: ink)),
             const SizedBox(height: 6),
             RadioGroup<String>(
               groupValue: _experience,

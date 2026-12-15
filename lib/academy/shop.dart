@@ -96,16 +96,15 @@ class _ExploreScreenState extends State<ExploreScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-        child: RefreshIndicator(
+  Widget build(BuildContext context) => RefreshIndicator(
           onRefresh: () async {
             _reload();
             await _courses.catchError((_) => <AcademyData>[]);
           },
           child: ListView(padding: const EdgeInsets.all(18), children: [
-            const Text('Explore courses', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: navy)),
+            Text('Explore courses', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: navy)),
             const SizedBox(height: 4),
-            const Text('Watch the intro and free lessons, then buy the plan that suits you.',
+            Text('Watch the intro and free lessons, then buy the plan that suits you.',
                 style: TextStyle(color: blueGrey)),
             const SizedBox(height: 14),
             TextField(
@@ -143,21 +142,27 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   return Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(_search.text.isEmpty ? 'No courses are available yet.' : 'No course matches “${_search.text}”.',
-                        textAlign: TextAlign.center, style: const TextStyle(color: blueGrey)),
+                        textAlign: TextAlign.center, style: TextStyle(color: blueGrey)),
                   );
                 }
-                return Column(children: [for (final c in list) _ShopCard(course: c, onChanged: _reload)]);
+                return LayoutBuilder(builder: (context, box) {
+                  final cols = box.maxWidth >= 900 ? 3 : (box.maxWidth >= 560 ? 2 : 1);
+                  final w = (box.maxWidth - 14 * (cols - 1)) / cols;
+                  return Wrap(spacing: 14, runSpacing: 14, children: [
+                    for (final c in list) SizedBox(width: w, child: ShopTile(course: c, onChanged: _reload)),
+                  ]);
+                });
               },
             ),
           ]),
-        ),
       );
 }
 
-class _ShopCard extends StatelessWidget {
+/// A course in the shop: thumbnail, title, lessons, price or "coming soon".
+class ShopTile extends StatelessWidget {
   final AcademyData course;
   final VoidCallback onChanged;
-  const _ShopCard({required this.course, required this.onChanged});
+  const ShopTile({super.key, required this.course, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
@@ -166,80 +171,76 @@ class _ShopCard extends StatelessWidget {
     final priceFrom = course['priceFrom'];
     final plans = records(course, 'plans');
     final orig = plans.isEmpty ? 0 : plans.map((p) => _catalogueNumber(p['originalPrice'])).reduce(max);
-    return Card(
-      margin: const EdgeInsets.only(bottom: 14),
+    final lessons = _catalogueNumber(course['lessons']);
+    final soon = _catalogueNumber(course['comingSoon']);
+    return Material(
+      color: surface,
+      borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFFE3ECF5))),
-      elevation: 0,
       child: InkWell(
         onTap: () async {
           await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CourseDetailScreen(courseId: label(course, 'id'))));
           onChanged();
         },
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Stack(fit: StackFit.expand, children: [
-              netImage(course['thumbnailUrl'] as String?),
+        child: Container(
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: line)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Stack(children: [
+              Thumb(url: course['thumbnailUrl'] as String?, title: label(course, 'title'), radius: 0),
               if (course['hasIntro'] == true)
-                const Positioned(
-                  left: 10,
-                  bottom: 10,
-                  child: Chip(
-                    avatar: Icon(Icons.play_circle_fill, size: 18, color: blue),
-                    label: Text('Intro video'),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
+                Positioned(left: 8, bottom: 8, child: _badge(Icons.play_circle_fill, 'Intro', Colors.black54, Colors.white)),
               if (enrolled || pending)
                 Positioned(
-                  right: 10,
-                  top: 10,
-                  child: Chip(
-                    backgroundColor: enrolled ? const Color(0xFFE6F4EA) : const Color(0xFFFFF4E0),
-                    label: Text(enrolled ? 'Enrolled' : 'Payment in review',
-                        style: TextStyle(color: enrolled ? Colors.green.shade800 : Colors.orange.shade900, fontWeight: FontWeight.w600)),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
+                  right: 8,
+                  top: 8,
+                  child: _badge(enrolled ? Icons.check_circle : Icons.hourglass_top, enrolled ? 'Enrolled' : 'In review',
+                      enrolled ? okBg : warnBg, enrolled ? okFg : warnFg),
+                )
+              else if (lessons == 0 && soon > 0)
+                Positioned(right: 8, top: 8, child: _badge(Icons.schedule, 'Coming soon', warnBg, warnFg)),
             ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label(course, 'title'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: ink)),
-              if (label(course, 'subtitle').isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(label(course, 'subtitle'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: blueGrey)),
-              ],
-              const SizedBox(height: 10),
-              Row(children: [
-                const Icon(Icons.play_circle_outline, size: 16, color: blue),
-                const SizedBox(width: 4),
-                Text('${course['lessons'] ?? 0} lessons', style: const TextStyle(color: blueGrey, fontSize: 12)),
-                if (label(course, 'duration').isNotEmpty) ...[
-                  const SizedBox(width: 10),
-                  const Icon(Icons.schedule, size: 15, color: blue),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label(course, 'title'),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: ink)),
+                const SizedBox(height: 6),
+                Row(children: [
+                  Icon(Icons.play_circle_outline, size: 15, color: blue),
                   const SizedBox(width: 4),
-                  Text(label(course, 'duration'), style: const TextStyle(color: blueGrey, fontSize: 12)),
-                ],
-                const Spacer(),
-                if (priceFrom != null) ...[
-                  if (orig > _catalogueNumber(priceFrom))
-                    Text(rupees(orig),
-                        style: const TextStyle(color: blueGrey, decoration: TextDecoration.lineThrough, fontSize: 12)),
+                  Flexible(
+                    child: Text(
+                        soon > 0 ? '$lessons ready · $soon coming' : '$lessons lesson${lessons == 1 ? '' : 's'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: blueGrey, fontSize: 12)),
+                  ),
                   const SizedBox(width: 6),
-                  Text('${plans.length > 1 ? 'from ' : ''}${rupees(priceFrom)}',
-                      style: TextStyle(fontWeight: FontWeight.w800, color: Colors.green.shade800, fontSize: 16)),
-                ],
+                  if (priceFrom != null) ...[
+                    if (orig > _catalogueNumber(priceFrom))
+                      Text(rupees(orig), style: TextStyle(color: blueGrey, decoration: TextDecoration.lineThrough, fontSize: 11)),
+                    const SizedBox(width: 5),
+                    Text('${plans.length > 1 ? 'from ' : ''}${rupees(priceFrom)}',
+                        style: TextStyle(fontWeight: FontWeight.w800, color: okFg, fontSize: 14)),
+                  ],
+                ]),
               ]),
-            ]),
-          ),
-        ]),
+            ),
+          ]),
+        ),
       ),
     );
   }
+
+  static Widget _badge(IconData icon, String text, Color bg, Color fg) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 14, color: fg),
+          const SizedBox(width: 4),
+          Text(text, style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w700)),
+        ]),
+      );
 }
 
 // ---------------------------------------------------------------------------
@@ -334,21 +335,23 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(label(c, 'title'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: navy)),
+                  Text(label(c, 'title'), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: navy)),
                   if (label(c, 'subtitle').isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    Text(label(c, 'subtitle'), style: const TextStyle(color: blueGrey, fontSize: 15)),
+                    Text(label(c, 'subtitle'), style: TextStyle(color: blueGrey, fontSize: 15)),
                   ],
                   const SizedBox(height: 10),
                   Wrap(spacing: 8, runSpacing: 6, children: [
-                    _pill(Icons.play_circle_outline, '${curriculum.length} lessons'),
+                    _pill(Icons.play_circle_outline, '${curriculum.where((l) => l['comingSoon'] != true).length} lessons'),
+                    if (curriculum.any((l) => l['comingSoon'] == true))
+                      _pill(Icons.schedule, '${curriculum.where((l) => l['comingSoon'] == true).length} coming soon'),
                     if (notes > 0) _pill(Icons.picture_as_pdf_outlined, '$notes PDF notes'),
                     if (label(c, 'duration').isNotEmpty) _pill(Icons.schedule, label(c, 'duration')),
                     if (previews.isNotEmpty) _pill(Icons.visibility_outlined, '${previews.length} free preview${previews.length > 1 ? 's' : ''}'),
                   ]),
                   const SizedBox(height: 18),
                   if (enrolled)
-                    _banner(Icons.check_circle, Colors.green.shade800, const Color(0xFFE6F4EA),
+                    _banner(Icons.check_circle, okFg, okBg,
                         c['accessExpiresAt'] is int
                             ? 'You are enrolled until ${shortDate((c['accessExpiresAt'] as int) - 1)}.'
                             : 'You are enrolled (lifetime access).',
@@ -357,7 +360,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                                 builder: (_) => StudentCourseScreen(course: _asCourse(c)))),
                             child: const Text('Open course')))
                   else if (pending)
-                    _banner(Icons.hourglass_top, Colors.orange.shade900, const Color(0xFFFFF4E0),
+                    _banner(Icons.hourglass_top, warnFg, warnBg,
                         'Your payment is being verified. You will get access as soon as the academy approves it.',
                         action: TextButton(
                             onPressed: () => Navigator.of(context)
@@ -393,12 +396,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   ],
                   if (!enrolled && plans.isEmpty) ...[
                     const SizedBox(height: 18),
-                    const Text('This course is not on sale yet. Contact the academy for details.',
+                    Text('This course is not on sale yet. Contact the academy for details.',
                         style: TextStyle(color: blueGrey)),
                   ],
                   const SizedBox(height: 20),
                   _heading('Curriculum'),
-                  if (curriculum.isEmpty) const Text('Lessons are being added.', style: TextStyle(color: blueGrey)),
+                  if (curriculum.isEmpty) Text('Lessons are being added.', style: TextStyle(color: blueGrey)),
                   for (var i = 0; i < curriculum.length; i++)
                     _CurriculumTile(
                       index: i + 1,
@@ -408,12 +411,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                           : curriculum[i]['preview'] == true && curriculum[i]['hasVideo'] == true
                               ? () => _playPreview(c, previews, previews.indexOf(curriculum[i]))
                               : null,
-                      locked: !enrolled && curriculum[i]['preview'] != true,
+                      locked: !enrolled && curriculum[i]['preview'] != true && curriculum[i]['comingSoon'] != true,
                     ),
                   if (label(c, 'policy').isNotEmpty) ...[
                     const SizedBox(height: 20),
                     _heading('Policy'),
-                    Text(label(c, 'policy'), style: const TextStyle(height: 1.45, color: ink)),
+                    Text(label(c, 'policy'), style: TextStyle(height: 1.45, color: ink)),
                   ],
                   const SizedBox(height: 20),
                   OutlinedButton.icon(
@@ -435,13 +438,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, size: 15, color: blue),
           const SizedBox(width: 5),
-          Text(text, style: const TextStyle(fontSize: 12, color: navy, fontWeight: FontWeight.w600)),
+          Text(text, style: TextStyle(fontSize: 12, color: navy, fontWeight: FontWeight.w600)),
         ]),
       );
 
   Widget _heading(String t) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Text(t, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: ink)),
+        child: Text(t, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: ink)),
       );
 
   Widget _banner(IconData icon, Color fg, Color bg, String text, {Widget? action}) => Container(
@@ -472,24 +475,24 @@ class _PlanTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-          color: Colors.white,
+          color: surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: days == 0 ? blue : const Color(0xFFDCE7F2), width: days == 0 ? 1.5 : 1)),
+          border: Border.all(color: days == 0 ? blue : line, width: days == 0 ? 1.5 : 1)),
       child: Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: ink)),
+            Text(name, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: ink)),
             if (name.toLowerCase() != length.toLowerCase() && !(days == 0 && name.toLowerCase() == 'lifetime'))
-              Text(length, style: const TextStyle(color: blueGrey, fontSize: 12)),
+              Text(length, style: TextStyle(color: blueGrey, fontSize: 12)),
             const SizedBox(height: 4),
             Row(children: [
-              Text(rupees(price), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Colors.green.shade800)),
+              Text(rupees(price), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: okFg)),
               if (orig > price) ...[
                 const SizedBox(width: 8),
-                Text(rupees(orig), style: const TextStyle(color: blueGrey, decoration: TextDecoration.lineThrough)),
+                Text(rupees(orig), style: TextStyle(color: blueGrey, decoration: TextDecoration.lineThrough)),
                 const SizedBox(width: 6),
                 Text('${((orig - price) * 100 / orig).round()}% off',
-                    style: const TextStyle(color: blue, fontWeight: FontWeight.w700, fontSize: 12)),
+                    style: TextStyle(color: blue, fontWeight: FontWeight.w700, fontSize: 12)),
               ],
             ]),
           ]),
@@ -507,33 +510,53 @@ class _CurriculumTile extends StatelessWidget {
   final bool locked;
   const _CurriculumTile({required this.index, required this.lesson, this.onPlay, required this.locked});
   @override
-  Widget build(BuildContext context) => Card(
-        elevation: 0,
-        color: Colors.white,
-        margin: const EdgeInsets.only(bottom: 8),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0xFFE3ECF5))),
-        child: ListTile(
-          onTap: onPlay,
-          leading: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: lesson['thumbnailUrl'] is String
-                ? netImage(lesson['thumbnailUrl'] as String, width: 64, height: 40)
-                : Container(
-                    width: 64,
-                    height: 40,
-                    color: paleBlue,
-                    alignment: Alignment.center,
-                    child: Text('$index', style: const TextStyle(color: blue, fontWeight: FontWeight.w800))),
+  Widget build(BuildContext context) {
+    final soon = lesson['comingSoon'] == true;
+    final free = lesson['preview'] == true && onPlay != null && !soon;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Opacity(
+      opacity: soon ? .65 : 1,
+      child: Material(
+        color: surface,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: soon ? null : onPlay,
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: line)),
+            child: Row(children: [
+              SizedBox(
+                width: 104,
+                child: Stack(children: [
+                  Thumb(url: lesson['thumbnailUrl'] as String?, title: '$index', radius: 10),
+                  if (!soon && !locked)
+                    const Positioned.fill(child: Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 30))),
+                ]),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label(lesson, 'title'), maxLines: 2, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.w700, color: ink)),
+                  if (label(lesson, 'duration').isNotEmpty)
+                    Text(label(lesson, 'duration'), style: TextStyle(color: blueGrey, fontSize: 12)),
+                  const SizedBox(height: 4),
+                  if (soon)
+                    Text('Coming soon', style: TextStyle(color: warnFg, fontSize: 12, fontWeight: FontWeight.w700))
+                  else if (free)
+                    Text('Free preview · tap to watch', style: TextStyle(color: okFg, fontSize: 12, fontWeight: FontWeight.w700)),
+                ]),
+              ),
+              Icon(soon ? Icons.schedule : locked ? Icons.lock_outline : Icons.play_circle_outline,
+                  color: soon || locked ? blueGrey : blue, size: 22),
+            ]),
           ),
-          title: Text(label(lesson, 'title'), maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: label(lesson, 'duration').isEmpty ? null : Text(label(lesson, 'duration')),
-          trailing: locked
-              ? const Icon(Icons.lock_outline, color: blueGrey, size: 20)
-              : lesson['preview'] == true && onPlay != null
-                  ? const Chip(label: Text('Free'), visualDensity: VisualDensity.compact)
-                  : const Icon(Icons.play_circle_outline, color: blue),
         ),
-      );
+      ),
+    ));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -652,16 +675,16 @@ class _PayScreenState extends State<PayScreen> {
                 child: Row(children: [
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(_title, style: const TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                      Text(_title, style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
                       Text('${label(widget.plan, 'name')} · ${planLength(_catalogueNumber(widget.plan['days']))}',
-                          style: const TextStyle(color: blueGrey, fontSize: 12)),
+                          style: TextStyle(color: blueGrey, fontSize: 12)),
                     ]),
                   ),
-                  Text(rupees(_amount), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: navy)),
+                  Text(rupees(_amount), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: navy)),
                 ]),
               ),
               const SizedBox(height: 18),
-              const Text('1. Pay the exact amount', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink)),
+              Text('1. Pay the exact amount', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink)),
               const SizedBox(height: 10),
               if (upi.isEmpty && s['qrUrl'] == null)
                 const Text('Online payment is not set up yet. Contact the academy on WhatsApp.', style: TextStyle(color: Colors.red))
@@ -670,12 +693,12 @@ class _PayScreenState extends State<PayScreen> {
                   Center(
                     child: Container(
                       padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFDCE7F2))),
+                      decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: line)),
                       child: netImage(s['qrUrl'] as String, width: 230, height: 230, fit: BoxFit.contain, icon: Icons.qr_code_2),
                     ),
                   ),
                 const SizedBox(height: 6),
-                const Center(child: Text('Scan with GPay, PhonePe, Paytm or any UPI app', style: TextStyle(color: blueGrey, fontSize: 12))),
+                Center(child: Text('Scan with GPay, PhonePe, Paytm or any UPI app', style: TextStyle(color: blueGrey, fontSize: 12))),
                 if (upi.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   FilledButton.icon(
@@ -699,10 +722,10 @@ class _PayScreenState extends State<PayScreen> {
                   ),
                 ],
                 if (label(s, 'paymentNote').isNotEmpty)
-                  Text(label(s, 'paymentNote'), style: const TextStyle(color: blueGrey)),
+                  Text(label(s, 'paymentNote'), style: TextStyle(color: blueGrey)),
               ],
               const SizedBox(height: 18),
-              const Text('2. Send the payment details', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink)),
+              Text('2. Send the payment details', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink)),
               const SizedBox(height: 10),
               TextField(
                 controller: _ref,
@@ -748,7 +771,7 @@ class _PayScreenState extends State<PayScreen> {
                 ),
               ],
               const SizedBox(height: 8),
-              const Text('Access is given after the academy confirms the payment. If anything goes wrong, use Help & support.',
+              Text('Access is given after the academy confirms the payment. If anything goes wrong, use Help & support.',
                   textAlign: TextAlign.center, style: TextStyle(color: blueGrey, fontSize: 12)),
             ]);
           },
@@ -863,7 +886,7 @@ class _MyPaymentsScreenState extends State<MyPaymentsScreen> {
                 if (list.isEmpty) {
                   return Center(
                       child: Text(widget.admin ? 'Nothing here.' : 'You have not sent any payments yet.',
-                          style: const TextStyle(color: blueGrey)));
+                          style: TextStyle(color: blueGrey)));
                 }
                 return RefreshIndicator(
                   onRefresh: () async => _reload(),
@@ -879,21 +902,21 @@ class _MyPaymentsScreenState extends State<MyPaymentsScreen> {
     final plan = p['plan'] as AcademyData? ?? const {};
     final status = label(p, 'status');
     final (text, fg, bg) = switch (status) {
-      'approved' => ('Approved', Colors.green.shade800, const Color(0xFFE6F4EA)),
-      'rejected' => ('Rejected', Colors.red.shade800, const Color(0xFFFDECEA)),
-      _ => (widget.admin ? 'To verify' : 'Being verified', Colors.orange.shade900, const Color(0xFFFFF4E0)),
+      'approved' => ('Approved', okFg, okBg),
+      'rejected' => ('Rejected', Colors.red.shade800, errBg),
+      _ => (widget.admin ? 'To verify' : 'Being verified', warnFg, warnBg),
     };
     final student = p['student'] as AcademyData?;
     final proof = p['proofUrl'] as String?;
     return Card(
       elevation: 0,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: Color(0xFFE3ECF5))),
+      color: surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: line)),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Text(rupees(p['amount']), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: navy)),
+            Text(rupees(p['amount']), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: navy)),
             const Spacer(),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -905,14 +928,14 @@ class _MyPaymentsScreenState extends State<MyPaymentsScreen> {
           Text('${p['courseTitle']} · ${label(plan, 'name')}', style: const TextStyle(fontWeight: FontWeight.w600)),
           if (student != null)
             Text('${student['name']} · ${student['email']}${'${student['phone'] ?? ''}'.isEmpty ? '' : ' · +${student['phone']}'}',
-                style: const TextStyle(color: blueGrey, fontSize: 12)),
-          Text('UPI ref ${p['upiRef']} · ${shortDate(p['createdAt'] as int)}', style: const TextStyle(color: blueGrey, fontSize: 12)),
-          if (label(p, 'note').isNotEmpty) Text('“${p['note']}”', style: const TextStyle(color: blueGrey, fontSize: 12)),
+                style: TextStyle(color: blueGrey, fontSize: 12)),
+          Text('UPI ref ${p['upiRef']} · ${shortDate(p['createdAt'] as int)}', style: TextStyle(color: blueGrey, fontSize: 12)),
+          if (label(p, 'note').isNotEmpty) Text('“${p['note']}”', style: TextStyle(color: blueGrey, fontSize: 12)),
           if (status == 'rejected' && label(p, 'reason').isNotEmpty)
             Text('Reason: ${p['reason']}', style: TextStyle(color: Colors.red.shade800)),
           if (status == 'approved')
             Text(p['accessTill'] is int ? 'Access until ${shortDate(p['accessTill'] as int)}' : 'Lifetime access',
-                style: TextStyle(color: Colors.green.shade800, fontSize: 12)),
+                style: TextStyle(color: okFg, fontSize: 12)),
           if (widget.admin && proof != null && validMediaUrl(proof)) ...[
             const SizedBox(height: 8),
             if (Uri.parse(proof).path.toLowerCase().endsWith('.pdf'))

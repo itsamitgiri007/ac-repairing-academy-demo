@@ -17,11 +17,12 @@ Guide for developers and AI coding tools. Read this first.
 
 | File | What |
 |---|---|
-| `lib/main.dart` | app entry, theme, `LoginScreen`, `MainShell` (tabs), home/courses UI, `ProfileScreen` (check for updates, change password, logout) |
+| `lib/main.dart` | app entry (`AcademyApp`: light/dark/black theme), `LoginScreen`, `MainShell` (☰ drawer + 4 tabs, side rail on wide screens), `HomeScreen` (continue learning, explore carousel, quick links), `CourseGrid`/`CourseCard`, `ProfileScreen` |
+| `lib/academy/look.dart` | **palette getters** (`navy`, `blue`, `ink`, `blueGrey`, `paleBlue`, `surface`, `line`, `pageBg`, `ok*/warn*/errBg`), `ThemeController` (system / light / dark / black, saved on the device), `buildTheme`, `pickTheme` sheet, `BrandMark`, `Thumb` (16:9 thumbnail with branded placeholder), `appName` |
 | `lib/academy/api.dart` | **the only HTTP client.** `apiBaseUrl`, certificate pinning, session (access + refresh tokens), `Api.instance.call()`, multipart upload to R2 |
 | `lib/academy/service.dart` | `AcademyService.request(action)` adapter used by older screens, error helpers, `AcademySession` (login / inactive / main gate, silent update check) |
 | `lib/academy/catalogue.dart` | `watchCatalogue()` stream: reloads on `contentVersion` changes and when an enrolment expires |
-| `lib/academy/student.dart` | course content, video player (`_LessonPlayer`), PDF viewer (`_PdfScreen`, native renderer) |
+| `lib/academy/student.dart` | course content (lessons with thumbnails, **PDF notes shown under their lesson**, course-wide notes), Notes tab grouped by chapter, video player (`_LessonPlayer`: speed, seek step, double-tap seek, auto-rotate, notes + all lessons under the video; `PlayerPrefs` saved on the device), PDF viewer (`_PdfScreen`, native renderer) |
 | `lib/academy/admin.dart` | in-app admin: dashboard, courses → lessons (video upload) / PDF notes, students (create, activate, reset password, enrolments), links to payments + support inbox |
 | `lib/academy/shop.dart` | **Explore** tab: course search, course details (intro video, demo images, description, policy, curriculum, free previews, price plans), UPI pay screen (QR, `upi://pay` deep link, UPI ID copy, WhatsApp), "I have paid" proof upload, payments list (students: own; admins: approve/reject) |
 | `lib/academy/support.dart` | Help & support: conversations with attachments (≤ 3 images/PDFs, 5 MB), same screens as the admin inbox |
@@ -30,11 +31,15 @@ Guide for developers and AI coding tools. Read this first.
 | `android/app/src/main/kotlin/com/bairasi/acacademy/MainActivity.kt` | `FLAG_SECURE` (blocks screenshots and screen recording), PDF renderer channel `ac_repairing_academy/pdf`, update channel `ac_repairing_academy/update` |
 
 - After any admin write, bump `Api.instance.contentVersion` so the student screens reload.
-- **Tabs:**
-  - students: Home · My Courses · **Explore** · Notes · Profile
-  - admins: Home · Courses · Admin · Notes · Profile
+- **Navigation:** app bar with **☰ menu** (drawer holds every section: learn tabs, payments, support, profile, appearance, updates, about, sign out — add new sections there, not as new tabs), support + profile icons, and 4 bottom tabs:
+  - students: Home · My Courses · **Explore** · Notes
+  - admins: Home · Courses · Admin · Notes (Explore is in the drawer)
+  - width ≥ 840 dp (tablets / landscape): `NavigationRail` instead of the bottom bar; content is capped at 900 dp (`readable()`).
+- **Theme:** colours come from the getters in `look.dart`, never hard-coded `Colors.white` for surfaces. A theme change rebuilds every widget once (`reassembleApplication`), so `const` widgets using palette getters are not allowed (the analyzer enforces it).
+- **Branding:** app name "RK Home Appliances Training Institute" (`appName`, `android:label`).
+- **Shop:** lessons without a video are drafts on the server and are shown in the course details as "Coming soon"; `comingSoon` counts come from the catalog API.
 - **Onboarding:** a student with `onboarded=false` (new account, Google or email) sees `ProfileForm(onboarding: true)` before the app.
-- **Player:** speeds 0.5–3× plus a custom slider; ±10 s seek.
+- **Player:** speeds 0.5–3× plus a custom slider; skip step 5/10/15/30 s (settings sheet) and double-tap left/right; auto-rotate (turn sideways → full screen) can be switched off; all saved on the device.
   - Seeking/start delay depended on the file: the server now re-packs uploads with ffmpeg faststart (see the backend CLAUDE.md).
 - Admins can upload from the app **or** the web portal. Both use the same API.
 
@@ -54,7 +59,7 @@ Guide for developers and AI coding tools. Read this first.
 |---|---|
 | API URL | `--dart-define=API_BASE_URL=...`, default `https://ac.bairasi.com` in `api.dart` |
 | Package id | `com.bairasi.acacademy` (`android/app/build.gradle.kts`). **Never change after release.** |
-| Version | `pubspec.yaml` `version: 1.2.0+3`; the `+N` is the versionCode used by the update check |
+| Version | `pubspec.yaml` `version: 1.3.0+4`; the `+N` is the versionCode used by the update check |
 | Google sign-in | no app config: the Web client id comes from the server (`GOOGLE_CLIENT_IDS`). Console steps: [GOOGLE_SETUP.md](GOOGLE_SETUP.md) |
 | Firebase Analytics | optional: add `android/app/google-services.json` and rebuild (the Gradle plugin is applied only when the file exists) |
 
@@ -75,7 +80,7 @@ The release signing key is **not in git**. It lives in a separate folder, `ac-ac
 > **Handover note (2026-12):** the signing folder was transferred directly to the production team.
 > It must only ever move by private, direct transfer (USB stick or in person). **Never by email, chat or GitHub.**
 > Anyone holding it can publish updates that installed phones will accept.
-> See [HANDOVER.md](HANDOVER.md) for building the identical APK.
+> See [HANDOVER.md](HANDOVER.md) for building the identical APK, and [HANDOVER_HI.md](HANDOVER_HI.md) (Hindi) for the client: daily admin tasks, monthly running costs and maintenance.
 
 ```powershell
 # load ACADEMY_KEYSTORE_FILE / ACADEMY_KEYSTORE_PASSWORD / ACADEMY_KEY_ALIAS / ACADEMY_KEY_PASSWORD

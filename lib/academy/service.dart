@@ -126,7 +126,7 @@ class _Gate extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.lock_outline, size: 48, color: blueGrey),
+              Icon(Icons.lock_outline, size: 48, color: blueGrey),
               const SizedBox(height: 14),
               Text(message, textAlign: TextAlign.center),
               const SizedBox(height: 8),

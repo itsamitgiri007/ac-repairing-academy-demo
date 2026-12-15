@@ -124,24 +124,24 @@ class _SupportScreenState extends State<SupportScreen> {
                   Text(
                       'Ask about courses, payments or the app. You can attach up to 3 screenshots or PDFs (5 MB each). '
                       'Messages are deleted after ${days > 0 ? days : 30} days.',
-                      style: const TextStyle(color: blueGrey, fontSize: 12)),
+                      style: TextStyle(color: blueGrey, fontSize: 12)),
                 ],
                 const SizedBox(height: 10),
                 if (tickets.isEmpty)
-                  const Padding(
-                      padding: EdgeInsets.all(30),
+                  Padding(
+                      padding: const EdgeInsets.all(30),
                       child: Center(child: Text('No conversations yet.', style: TextStyle(color: blueGrey)))),
                 for (final t in tickets)
                   Card(
                     elevation: 0,
-                    color: Colors.white,
+                    color: surface,
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(color: t['unread'] == true ? Colors.orange : const Color(0xFFE3ECF5))),
+                        side: BorderSide(color: t['unread'] == true ? Colors.orange : line)),
                     child: ListTile(
                       onTap: () => _open(label(t, 'id')),
                       leading: CircleAvatar(
-                        backgroundColor: t['status'] == 'open' ? paleBlue : const Color(0xFFEEEEEE),
+                        backgroundColor: t['status'] == 'open' ? paleBlue : line,
                         child: Icon(t['status'] == 'open' ? Icons.forum_outlined : Icons.check, color: blue),
                       ),
                       title: Text(label(t, 'subject'),
@@ -179,13 +179,13 @@ class _ContactCard extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Contact the academy', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
-                if (hours.isNotEmpty) Text(hours, style: const TextStyle(color: blueGrey, fontSize: 12)),
+                Text('Contact the academy', style: TextStyle(fontWeight: FontWeight.w800, color: navy)),
+                if (hours.isNotEmpty) Text(hours, style: TextStyle(color: blueGrey, fontSize: 12)),
                 const SizedBox(height: 6),
                 Wrap(spacing: 8, children: [
                   if (wa.isNotEmpty)
                     FilledButton.tonalIcon(
-                      onPressed: () => openExternal(whatsappUri(wa, 'Hello AC Repairing Academy, ')),
+                      onPressed: () => openExternal(whatsappUri(wa, 'Hello RK Home Appliances, ')),
                       icon: const Icon(Icons.chat_outlined, color: Color(0xFF128C7E)),
                       label: const Text('WhatsApp'),
                     ),
@@ -393,15 +393,15 @@ class _TicketScreenState extends State<TicketScreen> {
                           ]),
               ),
               if (t?['status'] == 'closed' && !widget.admin)
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Text('This conversation is closed. Replying reopens it.', style: TextStyle(color: blueGrey, fontSize: 12)),
                 ),
               SafeArea(
                 top: false,
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                  color: Colors.white,
+                  color: surface,
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     if (_files.isNotEmpty) _AttachmentChips(files: _files, onRemove: (f) => setState(() => _files.remove(f))),
                     if (_progress != null) LinearProgressIndicator(value: _progress),
@@ -429,7 +429,7 @@ class _TicketScreenState extends State<TicketScreen> {
                       IconButton(
                           tooltip: 'Send',
                           onPressed: _progress != null ? null : _send,
-                          icon: const Icon(Icons.send, color: blue)),
+                          icon: Icon(Icons.send, color: blue)),
                     ]),
                   ]),
                 ),
@@ -449,12 +449,12 @@ class _TicketScreenState extends State<TicketScreen> {
         margin: const EdgeInsets.symmetric(vertical: 4),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: mine ? paleBlue : Colors.white,
+          color: mine ? paleBlue : surface,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFDCE7F2)),
+          border: Border.all(color: line),
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('$who · ${timeLabel(m['createdAt'] as int)}', style: const TextStyle(color: blueGrey, fontSize: 11)),
+          Text('$who · ${timeLabel(m['createdAt'] as int)}', style: TextStyle(color: blueGrey, fontSize: 11)),
           if (label(m, 'body').isNotEmpty) ...[const SizedBox(height: 3), SelectableText(label(m, 'body'))],
           for (final a in records(m, 'attachments'))
             Padding(
