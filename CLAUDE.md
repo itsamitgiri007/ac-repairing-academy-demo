@@ -47,6 +47,11 @@ Guide for developers and AI coding tools. Read this first.
 - **Progress:** "Mark as completed" in the player (auto at 95 % watched); ✓ on lessons, progress bars on course cards, course page and Explore tiles (`ProgressLine`).
 - **Certificates:** when every lesson is completed the course page shows a 🎓 card (and the player offers it after the last lesson); it opens `https://…/certificate/{code}` in the browser (print → Save as PDF, share the link to prove it).
 - **Forgot password:** login → "Forgot password?" → `ForgotPasswordScreen` (email → 6-digit code → new password → signed in). Shown only when the server says `passwordReset` (Resend configured); otherwise the old "contact the academy" message.
+- **Video watermark (anti-piracy):** `VideoWatermark` over every video (lessons, previews, intro): the viewer's email,
+  phone, date/time and a short user id, faint, jumping to a random place every 4–10 s and sometimes blinking out.
+  A camera recording of the screen then shows who leaked it. Nothing is stored.
+- **Legal (Play Store):** `LegalConsent` under the sign-in button; Profile → Privacy policy / Terms / Refund policy
+  (`openLegal`) and **Delete my account** (`deleteMyAccount`, students only). Pages live on the backend. See [PLAY_STORE.md](PLAY_STORE.md).
 - **Coming soon:** `ComingSoonTile` on the UPI pay screen (Razorpay) and in Profile (Play Store), plus a list in About. Remove them when those launch.
 - **Profile photo:** tap the avatar in Profile; `compressAvatar` makes a 256 px JPEG (~20 KB, `package:image`, off the UI thread) before upload.
 - **Sharing the app:** send `https://ac.bairasi.com/download` (always the newest published APK). Everyone who installed it gets later releases through the in-app update prompt, as long as every APK is signed with the same release key and has a higher `+N`.
@@ -72,7 +77,7 @@ Guide for developers and AI coding tools. Read this first.
 |---|---|
 | API URL | `--dart-define=API_BASE_URL=...`, default `https://ac.bairasi.com` in `api.dart` |
 | Package id | `com.bairasi.acacademy` (`android/app/build.gradle.kts`). **Never change after release.** |
-| Version | `pubspec.yaml` `version: 1.7.0+9`; the `+N` is the versionCode used by the update check |
+| Version | `pubspec.yaml` `version: 1.8.0+10`; the `+N` is the versionCode used by the update check |
 | Google sign-in | no app config: the Web client id comes from the server (`GOOGLE_CLIENT_IDS`). Console steps: [GOOGLE_SETUP.md](GOOGLE_SETUP.md) |
 | Firebase Analytics | on: `android/app/google-services.json` (project `ac-appliance-academy-4c187`) is committed; the Gradle plugin is applied only when the file exists |
 

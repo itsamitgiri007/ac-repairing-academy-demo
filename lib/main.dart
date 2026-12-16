@@ -385,15 +385,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      'Your sign-in is encrypted end to end.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: blueGrey,
-                        fontSize: 11,
-                        letterSpacing: .2,
-                      ),
-                    ),
+                    const LegalConsent(),
                   ],
                 ),
               ),
@@ -1194,8 +1186,20 @@ class ProfileScreen extends StatelessWidget {
         tile(Icons.password_outlined, (user?.hasPassword ?? true) ? 'Change password' : 'Set a password', () => _changePassword(context)),
         tile(Icons.support_agent_outlined, isAdmin ? 'Support inbox' : 'Help & support',
             () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SupportScreen(admin: isAdmin)))),
+        tile(Icons.privacy_tip_outlined, 'Privacy policy', () => openLegal('privacy')),
+        tile(Icons.description_outlined, 'Terms of use', () => openLegal('terms')),
+        tile(Icons.currency_rupee, 'Refund & cancellation policy', () => openLegal('refund-policy')),
         const SizedBox(height: 12),
         OutlinedButton.icon(onPressed: () => _signOut(context), icon: const Icon(Icons.logout), label: const Text('Sign out')),
+        if (!isAdmin) ...[
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: () => deleteMyAccount(context),
+            style: TextButton.styleFrom(foregroundColor: const Color(0xFFD93025)),
+            icon: const Icon(Icons.delete_forever_outlined),
+            label: const Text('Delete my account'),
+          ),
+        ],
       ])),
     ]);
   }

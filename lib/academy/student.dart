@@ -534,7 +534,12 @@ class _LessonPlayerState extends State<_LessonPlayer> {
           onDoubleTapDown: (d) => _doubleTapSeek(controller, d.localPosition.dx > box.maxWidth / 2),
           onDoubleTap: () {},
           child: Stack(alignment: Alignment.center, children: [
-            Center(child: AspectRatio(aspectRatio: value.aspectRatio, child: VideoPlayer(controller))),
+            Center(
+              child: AspectRatio(
+                aspectRatio: value.aspectRatio,
+                child: Stack(fit: StackFit.expand, children: [VideoPlayer(controller), const VideoWatermark()]),
+              ),
+            ),
             if (value.isBuffering) const CircularProgressIndicator(color: Colors.white),
             if (_flash != null)
               Container(
@@ -1113,4 +1118,85 @@ class _CertificateCardState extends State<CertificateCard> {
           ),
         ]),
       );
+}
+
+
+/// Anti-piracy watermark drawn over every lesson video: the viewer's email,
+/// phone and the current date/time, faint, jumping to a random spot every few
+/// seconds. A phone recording of the screen then shows who leaked it.
+/// (Screenshots and screen recording on the device itself are blocked by FLAG_SECURE.)
+class VideoWatermark extends StatefulWidget {
+  const VideoWatermark({super.key});
+  @override
+  State<VideoWatermark> createState() => _VideoWatermarkState();
+}
+
+class _VideoWatermarkState extends State<VideoWatermark> {
+  final _random = Random();
+  Timer? _timer;
+  Alignment _at = const Alignment(-.6, -.5);
+  bool _visible = true;
+  DateTime _now = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  void _schedule() {
+    // Every 4–10 s: move somewhere new; now and then blink out briefly so it
+    // cannot be cropped or covered at one fixed place.
+    _timer = Timer(Duration(milliseconds: 4000 + _random.nextInt(6000)), () {
+      if (!mounted) return;
+      setState(() {
+        _now = DateTime.now();
+        _visible = _random.nextInt(6) != 0;
+        _at = Alignment(_random.nextDouble() * 1.7 - .85, _random.nextDouble() * 1.6 - .8);
+      });
+      _schedule();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  static String _two(int n) => n.toString().padLeft(2, '0');
+
+  @override
+  Widget build(BuildContext context) {
+    final user = Api.instance.session.value;
+    if (user == null) return const SizedBox.shrink();
+    final id = user.id.length > 6 ? user.id.substring(user.id.length - 6) : user.id;
+    final phone = user.phone.isEmpty ? '' : ' · +${user.phone}';
+    final t = _now;
+    final when = '${_two(t.day)}/${_two(t.month)}/${t.year} ${_two(t.hour)}:${_two(t.minute)}:${_two(t.second)}';
+    return IgnorePointer(
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final size = (box.maxWidth / 42).clamp(8.0, 15.0);
+          final style = TextStyle(
+            color: Colors.white.withValues(alpha: .38),
+            fontSize: size,
+            fontWeight: FontWeight.w700,
+            height: 1.25,
+            shadows: const [Shadow(color: Color(0x66000000), blurRadius: 2, offset: Offset(.5, .5))],
+          );
+          return AnimatedAlign(
+            duration: const Duration(milliseconds: 900),
+            curve: Curves.easeInOut,
+            alignment: _at,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 500),
+              opacity: _visible ? 1 : 0,
+              child: Text('${user.email}$phone\n$when · ID $id', textAlign: TextAlign.center, style: style),
+            ),
+          );
+        },
+      ),
+    );
+  }
 }

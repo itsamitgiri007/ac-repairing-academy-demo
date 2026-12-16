@@ -139,6 +139,13 @@ class Api {
       _adopt(await call('POST', '/api/v1/me/password',
           body: {'currentPassword': current, 'newPassword': next}));
 
+  /// Permanently deletes the student's account, then forgets the session.
+  /// Pass the password, or `confirm: 'DELETE'` for Google-only accounts.
+  Future<void> deleteAccount({String password = '', String confirm = ''}) async {
+    await call('DELETE', '/api/v1/me', body: {'password': password, 'confirm': confirm});
+    await _clear();
+  }
+
   Future<void> logout() async {
     final token = _refresh;
     await _clear();

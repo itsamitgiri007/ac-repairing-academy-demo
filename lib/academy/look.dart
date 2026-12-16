@@ -424,3 +424,82 @@ class ComingSoonTile extends StatelessWidget {
         ]),
       );
 }
+
+/// Opens one of the public legal pages (/privacy, /terms, /refund-policy, /delete-account).
+Future<void> openLegal(String page) => openExternal(Uri.parse('$apiBaseUrl/$page'));
+
+/// "By continuing you agree to the Terms of Use and Privacy Policy" with links.
+class LegalConsent extends StatelessWidget {
+  const LegalConsent({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(color: blueGrey, fontSize: 12);
+    Widget link(String text, String page) => InkWell(
+          onTap: () => openLegal(page),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(text, style: style.copyWith(color: blue, fontWeight: FontWeight.w700, decoration: TextDecoration.underline)),
+          ),
+        );
+    return Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      Text('By continuing you agree to our ', style: style),
+      link('Terms of Use', 'terms'),
+      Text(' and ', style: style),
+      link('Privacy Policy', 'privacy'),
+      Text('.', style: style),
+    ]);
+  }
+}
+
+/// Permanently deletes the student's account after a clear confirmation.
+Future<void> deleteMyAccount(BuildContext context) async {
+  final user = Api.instance.session.value;
+  if (user == null) return;
+  final password = TextEditingController();
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      icon: const Icon(Icons.warning_amber_rounded, color: Color(0xFFD93025), size: 36),
+      title: const Text('Delete your account?'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('This permanently deletes your profile, photo, course access, progress, certificates and support '
+              'messages. It cannot be undone, and remaining course access ends without a refund.\n\n'
+              'Payment records (amount, date, UPI reference) are kept for accounting as the law requires.'),
+          const SizedBox(height: 14),
+          TextField(
+            controller: password,
+            obscureText: user.hasPassword,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: user.hasPassword ? 'Your password' : 'Type DELETE to confirm',
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          TextButton(onPressed: () => openLegal('delete-account'), child: const Text('What gets deleted?')),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFD93025)),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Delete forever'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  final navigator = Navigator.of(context);
+  try {
+    await Api.instance.deleteAccount(
+      password: user.hasPassword ? password.text : '',
+      confirm: user.hasPassword ? '' : password.text,
+    );
+    navigator.popUntil((route) => route.isFirst);
+    messenger.showSnackBar(const SnackBar(content: Text('Your account has been deleted.')));
+  } catch (error) {
+    if (context.mounted) showAcademyError(context, error);
+  }
+}
