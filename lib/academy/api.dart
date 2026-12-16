@@ -123,6 +123,9 @@ class Api {
     return out;
   }
 
+  /// Issues (or returns) the course completion certificate: {code, url, ...}.
+  Future<AcademyData> certificate(String courseId) => call('POST', '/api/v1/courses/$courseId/certificate');
+
   Future<void> changePassword(String current, String next) async =>
       _adopt(await call('POST', '/api/v1/me/password',
           body: {'currentPassword': current, 'newPassword': next}));

@@ -146,6 +146,12 @@ class _StudentCourseScreenState extends State<StudentCourseScreen> {
                     const SizedBox(height: 10),
                     ProgressLine(done: lessons.where((l) => l['completed'] == true).length, total: lessons.length),
                   ],
+                  if (enrolled &&
+                      (data['certificate'] is Map ||
+                          (lessons.isNotEmpty && lessons.every((l) => l['completed'] == true)))) ...[
+                    const SizedBox(height: 12),
+                    CertificateCard(courseId: widget.course.id ?? '', issued: data['certificate'] is Map),
+                  ],
                   const SizedBox(height: 14),
                 ],
                 if (!enrolled)
@@ -444,7 +450,25 @@ class _LessonPlayerState extends State<_LessonPlayer> {
       await Api.instance.setProgress(id, done);
       if (!mounted) return;
       setState(() => done ? _done.add(id) : _done.remove(id));
-      if (!quiet) {
+      final allDone = done && widget.lessons.every((l) => _done.contains('${l['id']}'));
+      if (allDone) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: const Text('🎓 You finished the course! Your certificate is ready.'),
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(
+            label: 'CERTIFICATE',
+            onPressed: () async {
+              try {
+                final cert = await Api.instance.certificate(widget.course.id ?? '');
+                final url = Uri.tryParse('${cert['url'] ?? ''}');
+                if (url != null) await openExternal(url);
+              } catch (error) {
+                if (mounted) showAcademyError(context, error);
+              }
+            },
+          ),
+        ));
+      } else if (!quiet) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(done ? 'Marked as completed ✓' : 'Marked as not completed'), duration: const Duration(seconds: 2)));
       }
@@ -1026,5 +1050,67 @@ class _PdfScreenState extends State<_PdfScreen> {
             ]);
           },
         ),
+      );
+}
+
+/// "Course completed" banner: gets the certificate and opens its page
+/// (printable, shareable, and the link itself proves it is genuine).
+class CertificateCard extends StatefulWidget {
+  final String courseId;
+  final bool issued;
+  const CertificateCard({super.key, required this.courseId, required this.issued});
+  @override
+  State<CertificateCard> createState() => _CertificateCardState();
+}
+
+class _CertificateCardState extends State<CertificateCard> {
+  bool _busy = false;
+
+  Future<void> _open() async {
+    setState(() => _busy = true);
+    try {
+      final cert = await Api.instance.certificate(widget.courseId);
+      final url = Uri.tryParse('${cert['url'] ?? ''}');
+      if (url == null || !url.hasScheme) throw const AcademyException('Could not open the certificate.');
+      if (!await openExternal(url) && mounted) {
+        await Clipboard.setData(ClipboardData(text: url.toString()));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Certificate link copied.')));
+        }
+      }
+    } catch (error) {
+      if (mounted) showAcademyError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xFFFFF4D6), Color(0xFFFCE7A8)]),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFC9A227)),
+        ),
+        child: Row(children: [
+          const Text('🎓', style: TextStyle(fontSize: 34)),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Course completed!', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: Color(0xFF5C4300))),
+              Text('Your certificate is ready. Open it to save as PDF or share the link.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF6B5410))),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            onPressed: _busy ? null : _open,
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF8A6A00)),
+            child: _busy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : Text(widget.issued ? 'View' : 'Get it'),
+          ),
+        ]),
       );
 }
