@@ -19,6 +19,7 @@ Stream<List<Course>> watchCatalogue() {
   late StreamController<List<Course>> controller;
   Timer? expiry;
   var revision = 0;
+  List<Course>? last; // replayed to screens that subscribe later
 
   Future<void> load() async {
     final current = ++revision;
@@ -29,6 +30,7 @@ Stream<List<Course>> watchCatalogue() {
       final courses = records(data, 'courses')
           .map((c) => Course.fromData(label(c, 'id'), c))
           .toList();
+      last = courses;
       controller.add(courses);
       // Reload when the soonest enrolment expires so the course disappears.
       final soonest = records(data, 'courses')
@@ -58,5 +60,11 @@ Stream<List<Course>> watchCatalogue() {
       Api.instance.contentVersion.removeListener(onContent);
     },
   );
-  return controller.stream;
+  // Each listener first gets the latest list (if any), then live updates.
+  return Stream<List<Course>>.multi((listener) {
+    final cached = last;
+    if (cached != null) listener.add(cached);
+    final sub = controller.stream.listen(listener.add, onError: listener.addError, onDone: listener.close);
+    listener.onCancel = sub.cancel;
+  }, isBroadcast: true);
 }
