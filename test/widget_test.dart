@@ -13,8 +13,8 @@ void main() {
 
   test('pinned root bundle holds the Let\'s Encrypt roots', () async {
     final pem = await rootBundle.loadString('assets/certs/api_roots.pem');
-    expect('BEGIN CERTIFICATE'.allMatches(pem).length, 4);
-    for (final root in ['ISRG Root X1', 'ISRG Root X2', 'ISRG Root YR', 'ISRG Root YE']) {
+    expect('BEGIN CERTIFICATE'.allMatches(pem).length, 12);
+    for (final root in ['ISRG Root X1', 'ISRG Root X2', 'ISRG Root YR', 'ISRG Root YE', 'GTS Root R1', 'GTS Root R4', 'SSL.com TLS RSA Root CA 2022']) {
       expect(pem, contains(root));
     }
   });

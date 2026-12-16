@@ -37,6 +37,11 @@ Guide for developers and AI coding tools. Read this first.
   - width ≥ 840 dp (tablets / landscape): `NavigationRail` instead of the bottom bar; content is capped at 900 dp (`readable()`).
 - **Theme:** colours come from the getters in `look.dart`, never hard-coded `Colors.white` for surfaces. A theme change rebuilds every widget once (`reassembleApplication`), so `const` widgets using palette getters are not allowed (the analyzer enforces it).
 - **Branding:** app name "RK Home Appliances Training Institute" (`appName`, `android:label`).
+  - Logo (client's badge): `assets/images/logo_badge.webp` (large: login, splash, launcher) and the "RK" monogram
+    `assets/images/logo_mark.png` (small sizes: app bar, portal favicon, certificate seal). `BrandMark` picks by size.
+    Launcher icon: adaptive (`mipmap-anydpi-v26`, white background + `drawable-nodpi/ic_launcher_foreground.png`).
+  - **ISO 9001:2015:** `IsoBadge` (login, home hero, About) opens `assets/images/iso_9001_certificate.jpg`; the completion
+    certificate page says "ISO 9001:2015 certified institute".
 - **Shop:** lessons without a video are drafts on the server and are shown in the course details as "Coming soon"; `comingSoon` counts come from the catalog API.
 - **Onboarding:** a student with `onboarded=false` (new account, Google or email) sees `ProfileForm(onboarding: true)` before the app.
 - **Progress:** "Mark as completed" in the player (auto at 95 % watched); ✓ on lessons, progress bars on course cards, course page and Explore tiles (`ProgressLine`).
@@ -51,7 +56,9 @@ Guide for developers and AI coding tools. Read this first.
 
 ## Security decisions (keep them)
 
-- **Certificate pinning.** The Dart client trusts **only** the roots in `assets/certs/api_roots.pem` (Let's Encrypt ISRG Root X1 and X2) for the API host.
+- **Certificate pinning.** The Dart client trusts **only** the roots in `assets/certs/api_roots.pem` for the API host:
+  Let's Encrypt (ISRG X1/X2, YR/YE) **plus the CAs Cloudflare uses for proxied domains** (Google Trust Services R1–R4,
+  SSL.com) since 1.7.0, so the API can move behind Cloudflare (orange cloud) without breaking installed apps.
   - User-installed CAs (Burp, Charles, mitmproxy) are rejected.
   - `--dart-define=API_PINNING=false` exists only for testing against a host with a different CA, or a local dev server. Never ship a build with it.
 - **Native traffic.** `res/xml/network_security_config.xml` allows HTTPS only, with system CAs only (no user CAs, even in debug builds). This covers native traffic such as the video player and R2 downloads.
@@ -65,7 +72,7 @@ Guide for developers and AI coding tools. Read this first.
 |---|---|
 | API URL | `--dart-define=API_BASE_URL=...`, default `https://ac.bairasi.com` in `api.dart` |
 | Package id | `com.bairasi.acacademy` (`android/app/build.gradle.kts`). **Never change after release.** |
-| Version | `pubspec.yaml` `version: 1.6.0+8`; the `+N` is the versionCode used by the update check |
+| Version | `pubspec.yaml` `version: 1.7.0+9`; the `+N` is the versionCode used by the update check |
 | Google sign-in | no app config: the Web client id comes from the server (`GOOGLE_CLIENT_IDS`). Console steps: [GOOGLE_SETUP.md](GOOGLE_SETUP.md) |
 | Firebase Analytics | on: `android/app/google-services.json` (project `ac-appliance-academy-4c187`) is committed; the Gradle plugin is applied only when the file exists |
 

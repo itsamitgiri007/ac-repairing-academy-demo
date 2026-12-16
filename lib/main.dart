@@ -233,7 +233,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: 28),
-                    const Center(child: BrandMark(size: 88)),
+                    const Center(child: BrandMark(size: 132)),
                     const SizedBox(height: 22),
                     Text(
                       'RK Home Appliances\nTraining Institute',
@@ -251,6 +251,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       textAlign: TextAlign.center,
                       style: TextStyle(color: blueGrey, fontSize: 15),
                     ),
+                    const SizedBox(height: 12),
+                    const Center(child: IsoBadge()),
                     const SizedBox(height: 36),
                     Text(
                       _isRegistering ? 'Create your account' : 'Welcome back',
@@ -556,6 +558,8 @@ class _MainShellState extends State<MainShell> {
       applicationIcon: const BrandMark(size: 48),
       children: const [
         Text('Practical appliance repair training by RK Home Appliances, Meerut.'),
+        SizedBox(height: 10),
+        Align(alignment: Alignment.centerLeft, child: IsoBadge()),
         SizedBox(height: 14),
         Text('Coming soon', style: TextStyle(fontWeight: FontWeight.w800)),
         SizedBox(height: 6),
@@ -869,7 +873,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _hero(Course? firstCourse, bool isAdmin) => Container(
-        height: 210,
+        height: 250,
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(color: brandNavy, borderRadius: BorderRadius.circular(24)),
         child: Stack(fit: StackFit.expand, children: [
@@ -897,6 +901,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: const Text('AC · FRIDGE · WASHER · RO · GEYSER · CHIMNEY',
                     style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold, letterSpacing: .6)),
               ),
+              const SizedBox(height: 8),
+              const IsoBadge(onBrand: true),
               const Spacer(),
               const Text('Become a skilled\nappliance technician.',
                   style: TextStyle(color: Colors.white, fontSize: 23, height: 1.12, fontWeight: FontWeight.w800)),

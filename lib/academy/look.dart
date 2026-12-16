@@ -162,16 +162,63 @@ class BrandMark extends StatelessWidget {
   final double size;
   const BrandMark({super.key, this.size = 40});
   @override
-  Widget build(BuildContext context) => Container(
-        height: size,
+  // Small sizes: the "RK" monogram (readable at 30 px); large: the full badge.
+  Widget build(BuildContext context) => Image.asset(
+        size < 64 ? 'assets/images/logo_mark.png' : 'assets/images/logo_badge.webp',
         width: size,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [brandNavy, Color(0xFF1976D2)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-          borderRadius: BorderRadius.circular(size * .28),
-        ),
-        child: Icon(Icons.ac_unit, color: Colors.white, size: size * .58),
+        height: size,
+        filterQuality: FilterQuality.medium,
+        semanticLabel: appName,
       );
 }
+
+/// "ISO 9001:2015 certified" chip; tap to see the certificate.
+class IsoBadge extends StatelessWidget {
+  final bool onBrand;
+  const IsoBadge({super.key, this.onBrand = false});
+  @override
+  Widget build(BuildContext context) => InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => showIsoCertificate(context),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: onBrand ? Colors.white.withValues(alpha: .14) : okBg,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: onBrand ? Colors.white38 : okFg.withValues(alpha: .35)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.verified, size: 16, color: onBrand ? Colors.white : okFg),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text('ISO 9001:2015 certified',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: onBrand ? Colors.white : okFg)),
+            ),
+          ]),
+        ),
+      );
+}
+
+/// Full-screen, zoomable view of the institute's ISO 9001:2015 certificate.
+void showIsoCertificate(BuildContext context) => Navigator.of(context).push(MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (context) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          title: const Text('ISO 9001:2015 certificate'),
+        ),
+        body: SafeArea(
+          child: InteractiveViewer(
+            maxScale: 5,
+            child: Center(child: Image.asset('assets/images/iso_9001_certificate.jpg', fit: BoxFit.contain)),
+          ),
+        ),
+      ),
+    ));
 
 /// A 16:9 thumbnail with a branded placeholder when there is no image.
 class Thumb extends StatelessWidget {
