@@ -192,8 +192,21 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  // TODO(email): self-service reset needs an email provider (see CLAUDE.md).
-  void _sendPasswordReset() => showDialog<void>(
+  Future<void> _sendPasswordReset() async {
+    var enabled = false;
+    try {
+      enabled = (await Api.instance.publicGet('/api/v1/auth/config'))['passwordReset'] == true;
+    } catch (_) {}
+    if (!mounted) return;
+    if (!enabled) return _contactAcademy();
+    final done = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => ForgotPasswordScreen(email: _emailController.text.trim()),
+    ));
+    if (done == true) Analytics.login('reset');
+  }
+
+  void _contactAcademy() => showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Forgot password?'),
@@ -541,7 +554,14 @@ class _MainShellState extends State<MainShell> {
       applicationName: appName,
       applicationVersion: 'Build $build',
       applicationIcon: const BrandMark(size: 48),
-      children: const [Text('Practical appliance repair training by RK Home Appliances, Meerut.')],
+      children: const [
+        Text('Practical appliance repair training by RK Home Appliances, Meerut.'),
+        SizedBox(height: 14),
+        Text('Coming soon', style: TextStyle(fontWeight: FontWeight.w800)),
+        SizedBox(height: 6),
+        Text('• Google Play Store app: install and update from the Play Store.'),
+        Text('• Instant online payment (Razorpay): cards, net banking, UPI apps.'),
+      ],
     );
   }
 
@@ -1157,6 +1177,14 @@ class ProfileScreen extends StatelessWidget {
               future: installedVersionCode(),
               builder: (_, v) => Text(v.hasData ? 'Installed build ${v.data}' : ''),
             )),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 4),
+          child: ComingSoonTile(
+            icon: Icons.shop_outlined,
+            title: 'Google Play Store',
+            text: 'The app is coming to the Play Store. Until then, updates arrive inside the app.',
+          ),
+        ),
         tile(Icons.password_outlined, (user?.hasPassword ?? true) ? 'Change password' : 'Set a password', () => _changePassword(context)),
         tile(Icons.support_agent_outlined, isAdmin ? 'Support inbox' : 'Help & support',
             () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SupportScreen(admin: isAdmin)))),
@@ -1165,4 +1193,144 @@ class ProfileScreen extends StatelessWidget {
       ])),
     ]);
   }
+}
+
+/// Forgot password: email → 6-digit code → new password (then signed in).
+class ForgotPasswordScreen extends StatefulWidget {
+  final String email;
+  const ForgotPasswordScreen({super.key, this.email = ''});
+  @override
+  State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
+}
+
+class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+  late final _email = TextEditingController(text: widget.email);
+  final _code = TextEditingController(), _password = TextEditingController(), _confirm = TextEditingController();
+  bool _sent = false, _busy = false, _hide = true;
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final c in [_email, _code, _password, _confirm]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function() job) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await job();
+    } on AcademyException catch (e) {
+      _error = e.message;
+    } catch (_) {
+      _error = 'Something went wrong. Check your internet and try again.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _sendCode() => _run(() async {
+        final email = _email.text.trim();
+        if (!email.contains('@')) throw const AcademyException('Enter the email you signed up with.');
+        await Api.instance.forgotPassword(email);
+        _sent = true;
+      });
+
+  Future<void> _reset() => _run(() async {
+        final code = _code.text.replaceAll(RegExp(r'\D'), '');
+        if (code.length != 6) throw const AcademyException('Enter the 6-digit code from the email.');
+        if (_password.text.length < 8) throw const AcademyException('The new password needs at least 8 characters.');
+        if (_password.text != _confirm.text) throw const AcademyException('The two passwords do not match.');
+        await Api.instance.resetPassword(_email.text.trim(), code, _password.text);
+        if (mounted) Navigator.of(context).pop(true);
+      });
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Forgot password')),
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Icon(_sent ? Icons.mark_email_read_outlined : Icons.lock_reset, size: 56, color: blue),
+                  const SizedBox(height: 14),
+                  Text(
+                    _sent
+                        ? 'If an account exists for ${_email.text.trim()}, we emailed it a 6-digit code. It works for 30 minutes. Check the Spam folder too.'
+                        : 'Enter your email. We will send you a code to set a new password.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: blueGrey, height: 1.4),
+                  ),
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: _email,
+                    enabled: !_sent,
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email_outlined), border: OutlineInputBorder()),
+                  ),
+                  if (_sent) ...[
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _code,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      autofillHints: const [AutofillHints.oneTimeCode],
+                      style: const TextStyle(fontSize: 22, letterSpacing: 8, fontWeight: FontWeight.w700),
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(labelText: '6-digit code', counterText: '', border: OutlineInputBorder()),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _password,
+                      obscureText: _hide,
+                      autofillHints: const [AutofillHints.newPassword],
+                      decoration: InputDecoration(
+                        labelText: 'New password (min 8 characters)',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                          onPressed: () => setState(() => _hide = !_hide),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _confirm,
+                      obscureText: _hide,
+                      decoration: const InputDecoration(
+                          labelText: 'Repeat new password', prefixIcon: Icon(Icons.lock_outline), border: OutlineInputBorder()),
+                    ),
+                  ],
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFD93025))),
+                  ],
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: _busy ? null : (_sent ? _reset : _sendCode),
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                    child: _busy
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                        : Text(_sent ? 'Set new password' : 'Email me a code'),
+                  ),
+                  if (_sent)
+                    TextButton(
+                      onPressed: _busy ? null : _sendCode,
+                      child: const Text('Send a new code'),
+                    ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
 }

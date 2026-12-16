@@ -3,7 +3,7 @@ description: AC Repairing Academy - Android learning app (Go backend + Cloudflar
 publish_to: 'none'
 # version: <versionName>+<versionCode>. Bump the code (+N) for every APK you
 # publish through the admin portal's "App releases"; the update check compares it.
-version: 1.5.0+7
+version: 1.6.0+8
 
 environment:
   sdk: '>=3.3.0 <4.0.0'

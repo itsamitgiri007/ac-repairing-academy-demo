@@ -686,6 +686,12 @@ class _PayScreenState extends State<PayScreen> {
                   Text(rupees(_amount), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: navy)),
                 ]),
               ),
+              const SizedBox(height: 12),
+              const ComingSoonTile(
+                icon: Icons.credit_card,
+                title: 'Instant online payment (Razorpay)',
+                text: 'Cards, net banking and UPI apps with instant course access. Coming soon. For now, pay by UPI below.',
+              ),
               const SizedBox(height: 18),
               Text('1. Pay the exact amount', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink)),
               const SizedBox(height: 10),

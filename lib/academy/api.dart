@@ -105,6 +105,15 @@ class Api {
           body: {'email': email, 'password': password, 'name': name},
           auth: false));
 
+  /// Emails a 6-digit code to set a new password (same answer for unknown emails).
+  Future<void> forgotPassword(String email) async =>
+      _send('POST', '/api/v1/auth/forgot', body: {'email': email}, auth: false);
+
+  /// Sets a new password with the emailed code and signs in.
+  Future<void> resetPassword(String email, String code, String password) async =>
+      _adopt(await _send('POST', '/api/v1/auth/reset',
+          body: {'email': email, 'code': code, 'newPassword': password}, auth: false));
+
   /// Signs in with a Google ID token (see profile.dart for the Google flow).
   Future<void> loginWithGoogle(String idToken) async => _adopt(await _send(
       'POST', '/api/v1/auth/google',

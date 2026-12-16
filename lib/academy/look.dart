@@ -342,3 +342,38 @@ class ProgressLine extends StatelessWidget {
     ]);
   }
 }
+
+/// A muted card for a feature that is announced but not live yet.
+class ComingSoonTile extends StatelessWidget {
+  final IconData icon;
+  final String title, text;
+  const ComingSoonTile({super.key, required this.icon, required this.title, required this.text});
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: line),
+        ),
+        child: Row(children: [
+          Icon(icon, color: blueGrey),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Flexible(child: Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: ink))),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(color: warnBg, borderRadius: BorderRadius.circular(20)),
+                  child: Text('SOON', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: warnFg)),
+                ),
+              ]),
+              const SizedBox(height: 2),
+              Text(text, style: TextStyle(fontSize: 12, color: blueGrey, height: 1.35)),
+            ]),
+          ),
+        ]),
+      );
+}

@@ -41,6 +41,8 @@ Guide for developers and AI coding tools. Read this first.
 - **Onboarding:** a student with `onboarded=false` (new account, Google or email) sees `ProfileForm(onboarding: true)` before the app.
 - **Progress:** "Mark as completed" in the player (auto at 95 % watched); ✓ on lessons, progress bars on course cards, course page and Explore tiles (`ProgressLine`).
 - **Certificates:** when every lesson is completed the course page shows a 🎓 card (and the player offers it after the last lesson); it opens `https://…/certificate/{code}` in the browser (print → Save as PDF, share the link to prove it).
+- **Forgot password:** login → "Forgot password?" → `ForgotPasswordScreen` (email → 6-digit code → new password → signed in). Shown only when the server says `passwordReset` (Resend configured); otherwise the old "contact the academy" message.
+- **Coming soon:** `ComingSoonTile` on the UPI pay screen (Razorpay) and in Profile (Play Store), plus a list in About. Remove them when those launch.
 - **Profile photo:** tap the avatar in Profile; `compressAvatar` makes a 256 px JPEG (~20 KB, `package:image`, off the UI thread) before upload.
 - **Sharing the app:** send `https://ac.bairasi.com/download` (always the newest published APK). Everyone who installed it gets later releases through the in-app update prompt, as long as every APK is signed with the same release key and has a higher `+N`.
 - **Player:** speeds 0.5–3× plus a custom slider; skip step 5/10/15/30 s (settings sheet) and double-tap left/right; auto-rotate (turn sideways → full screen) can be switched off; all saved on the device.
@@ -63,7 +65,7 @@ Guide for developers and AI coding tools. Read this first.
 |---|---|
 | API URL | `--dart-define=API_BASE_URL=...`, default `https://ac.bairasi.com` in `api.dart` |
 | Package id | `com.bairasi.acacademy` (`android/app/build.gradle.kts`). **Never change after release.** |
-| Version | `pubspec.yaml` `version: 1.5.0+7`; the `+N` is the versionCode used by the update check |
+| Version | `pubspec.yaml` `version: 1.6.0+8`; the `+N` is the versionCode used by the update check |
 | Google sign-in | no app config: the Web client id comes from the server (`GOOGLE_CLIENT_IDS`). Console steps: [GOOGLE_SETUP.md](GOOGLE_SETUP.md) |
 | Firebase Analytics | on: `android/app/google-services.json` (project `ac-appliance-academy-4c187`) is committed; the Gradle plugin is applied only when the file exists |
 
@@ -104,7 +106,8 @@ To ship an update:
 - [x] **Google Sign-In:** built in. Switch it on with the console steps in [GOOGLE_SETUP.md](GOOGLE_SETUP.md). Release-key SHA-1: `97:81:CA:91:84:C0:7A:24:93:A7:3D:25:09:D3:AF:55:8F:B9:10:21`.
 - [ ] **Razorpay:** replace the manual UPI proof step (backend plan in its CLAUDE.md). Keep the UPI flow as a fallback.
 - [ ] 2FA for admins.
-- [ ] **Forgot password by email:** the dialog currently tells students to contact the academy (an admin resets the password in the portal or the app). Needs the backend mail API (see the backend TODO).
+- [x] **Forgot password by email** (6-digit code, Resend).
+- [ ] **In progress:** Razorpay and Play Store (shown in the app as "coming soon").
 - [x] Lesson progress and certificates.
 - [ ] Offline downloads (would need DRM-style encryption).
 
