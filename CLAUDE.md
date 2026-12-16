@@ -112,6 +112,47 @@ To ship an update:
 2. Build the release APK.
 3. Upload it in the web portal → **App releases**, with the same versionCode. Tick *mandatory* to force the update.
 
+## Work log: 2026-12-16 session
+
+Shipped (app 1.3.0 → **1.8.0 (10), published**; backend deployed):
+
+| Version | What |
+|---|---|
+| 1.3.0 | Rebrand "RK Home Appliances Training Institute", ☰ drawer + responsive rail, light/dark/black themes, thumbnails everywhere, "coming soon" chapters, notes under each lesson, player skip step / double-tap / auto-rotate, Hindi handover with running costs |
+| 1.4.x | Lesson progress (mark completed, auto at 95 %, progress bars), profile photo (compressed to 256 px JPEG), Firebase Analytics (`google-services.json`), share link `/download` |
+| 1.5.0 | Course completion certificates (public verifiable page `/certificate/{code}`, withdraw from portal) |
+| 1.6.0 | Forgot password by email (6-digit code via Resend); Razorpay + Play Store shown as "coming soon" |
+| 1.7.0 | Client logo (badge + "RK" monogram) as app icon, splash, brand mark, portal favicon; ISO 9001:2015 badge + certificate viewer; pinned roots now include Cloudflare's CAs; faster course lists (bulk/parallel queries on the server) |
+| 1.8.0 | Moving anti-piracy watermark on videos; legal pages + consent line + in-app account deletion; no advertising ID; `PLAY_STORE.md` |
+
+Data / settings done on production: 7 client courses with 29 chapters (drafts until a video is added), dummy plans
+6 months ₹1,000 / 12 months ₹1,500 on every course, grievance officer and address in portal → Settings → Legal pages.
+
+Done by the owner: Coolify deploys, Firebase Android app, Resend key in Coolify, legal settings, 1.8.0 published.
+
+Still open from this session:
+- [ ] ISO certificate image shows **Certificate No: XXXXXXXXXXX** and the name "RK HOME APPLIANCE **AND** TRAINING INSTITUTE":
+      get the final scan from the client and replace `assets/images/iso_9001_certificate.jpg`; confirm the official name.
+- [ ] Verify a domain in Resend and set `MAIL_FROM` (until then reset codes only reach the Resend account owner).
+- [ ] Rotate before go-live: Google Web client secret and Resend key (both were pasted in chat), R2 token, Atlas password, `JWT_SECRET`.
+- [ ] Google OAuth consent screen: External + test users, or publish it.
+- [ ] Real prices; UPI ID / QR / WhatsApp in portal → Settings; upload the chapter videos.
+- [ ] Have the client (or their CA / lawyer) read `/privacy`, `/terms`, `/refund-policy`.
+
+### Next: server move to India + new domain + Cloudflare (planned for Sunday)
+- [ ] **New domain:** send it to the developer *before* the move. Build an app version with the new `API_BASE_URL`
+      (default in `lib/academy/api.dart`) and publish it **first**. During the move, put **both** domains on the app in
+      Coolify, so phones still on `ac.bairasi.com` keep working until everyone has updated. Then `PUBLIC_BASE_URL`,
+      R2 CORS origin, Google OAuth "Authorised JavaScript origins", Resend sender domain, Play Console URLs.
+- [ ] **New VPS in India:** Coolify, same GitHub repo, same env vars (`backend/.env.production`); in Atlas →
+      Network Access allow the new server IP. Keep the old server for a day, then shut it down.
+      (The database is already in Mumbai, so this removes the ~140 ms per query.)
+- [ ] **Cloudflare orange cloud** (apps ≥ 1.7.0 trust Cloudflare's CAs): SSL/TLS mode **Full (strict)**; VPS firewall
+      allows 80/443 **only from Cloudflare's IP ranges**; SSH only from your own IP.
+- [ ] **R2 on the company Cloudflare account:** create the bucket; put a key scoped to that bucket (read + write) in
+      `backend/.env.production` (never in chat); the developer copies every object with the same keys; then swap the four
+      `R2_*` values in Coolify and add the CORS rule for the new domain.
+
 ## Roadmap / TODO
 
 - [ ] **Play Store:** after approval, set `UPDATE_CHANNEL=playstore` and `PLAY_STORE_URL` on the backend. In the app, remove the `REQUEST_INSTALL_PACKAGES` permission and the update `FileProvider` from `AndroidManifest.xml`, because Play forbids self-updating apps. The update check then opens the store.
