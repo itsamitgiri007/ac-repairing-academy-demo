@@ -25,6 +25,7 @@ Guide for developers and AI coding tools. Read this first.
 | `lib/academy/student.dart` | course content (lessons with thumbnails, **PDF notes shown under their lesson**, course-wide notes), Notes tab grouped by chapter, video player (`_LessonPlayer`: speed, seek step, double-tap seek, auto-rotate, notes + all lessons under the video; `PlayerPrefs` saved on the device), PDF viewer (`_PdfScreen`, native renderer) |
 | `lib/academy/admin.dart` | in-app admin: dashboard, courses → lessons (video upload) / PDF notes, students (create, activate, reset password, enrolments), links to payments + support inbox |
 | `lib/academy/shop.dart` | **Explore** tab: course search, course details (intro video, demo images, description, policy, curriculum, free previews, price plans), UPI pay screen (QR, `upi://pay` deep link, UPI ID copy, WhatsApp), "I have paid" proof upload, payments list (students: own; admins: approve/reject) |
+| `lib/academy/offline.dart` | **Offline training**: home `OfflineBanner` ("Want to Join Offline Classes?", hidden when switched off in the portal), `OfflineTrainingScreen` (intro, centre video tour, photos, programme, courses + batches, fees, stay & food, terms, my admissions), `AdmissionFormScreen`, `AdmissionScreen` (UPI pay + proof, status, receipt `RKA-…`, cancel) |
 | `lib/academy/support.dart` | Help & support: conversations with attachments (≤ 3 images/PDFs, 5 MB), same screens as the admin inbox |
 | `lib/academy/profile.dart` | Google sign-in (`GoogleAuth`, button), onboarding / edit profile form (`ProfileForm`), `Analytics` (Firebase if configured + install ping), `openExternal`/WhatsApp links |
 | `lib/academy/update.dart` | "Check for updates": asks the API, downloads the APK, opens the Android installer (or the Play Store) |
@@ -32,8 +33,8 @@ Guide for developers and AI coding tools. Read this first.
 
 - After any admin write, bump `Api.instance.contentVersion` so the student screens reload.
 - **Navigation:** app bar with **☰ menu** (drawer holds every section: learn tabs, payments, support, profile, appearance, updates, about, sign out — add new sections there, not as new tabs), support + profile icons, and 4 bottom tabs:
-  - students: Home · My Courses · **Explore** · Notes
-  - admins: Home · Courses · Admin · Notes (Explore is in the drawer)
+  - students: Home · My Courses · **Explore** · Profile (since 1.9.0; Study notes and Offline training are in the drawer, notes also stay inside each course)
+  - admins: Home · Courses · Admin · Profile (Explore is in the drawer)
   - width ≥ 840 dp (tablets / landscape): `NavigationRail` instead of the bottom bar; content is capped at 900 dp (`readable()`).
 - **Theme:** colours come from the getters in `look.dart`, never hard-coded `Colors.white` for surfaces. A theme change rebuilds every widget once (`reassembleApplication`), so `const` widgets using palette getters are not allowed (the analyzer enforces it).
 - **Branding:** app name "RK Home Appliances Training Institute" (`appName`, `android:label`).
@@ -59,6 +60,17 @@ Guide for developers and AI coding tools. Read this first.
   - Seeking/start delay depended on the file: the server now re-packs uploads with ffmpeg faststart (see the backend CLAUDE.md).
 - Admins can upload from the app **or** the web portal. Both use the same API.
 
+## 1.9.0 (11): client change list, 2026-12-17
+- **Sign in with email or mobile number** + password (same field, sent as `email`; the server accepts both). Registration has an optional mobile.
+- **Chapters:** `groupByChapter()` (student.dart) orders lessons as course-level lessons first, then each chapter (`ChapterHeader`:
+  title, count, description). Used on the course page and in Explore → course details; the player follows the same order.
+  In-app admin lesson form has a Chapter choice (chapters themselves are created in the web portal).
+- **GST on top + coupons:** Explore tiles / plans show "+ 6% GST" (`gstNote`); the pay screen has a coupon box + offer chips
+  (`GET coupons`), a live quote (`POST payments/quote`) with price / discount / GST / total, and sends `coupon` with the payment.
+  The UPI amount is the quoted total. Payment cards show the breakdown.
+- **Home:** "Online courses" (was Explore / All courses); offline banner under the hero.
+- Plans: 1 year only (6-month plans removed on the server).
+
 ## Security decisions (keep them)
 
 - **Certificate pinning.** The Dart client trusts **only** the roots in `assets/certs/api_roots.pem` for the API host:
@@ -77,7 +89,7 @@ Guide for developers and AI coding tools. Read this first.
 |---|---|
 | API URL | `--dart-define=API_BASE_URL=...`, default `https://ac.bairasi.com` in `api.dart` |
 | Package id | `com.bairasi.acacademy` (`android/app/build.gradle.kts`). **Never change after release.** |
-| Version | `pubspec.yaml` `version: 1.8.0+10`; the `+N` is the versionCode used by the update check |
+| Version | `pubspec.yaml` `version: 1.9.0+11`; the `+N` is the versionCode used by the update check |
 | Google sign-in | no app config: the Web client id comes from the server (`GOOGLE_CLIENT_IDS`). Console steps: [GOOGLE_SETUP.md](GOOGLE_SETUP.md) |
 | Firebase Analytics | on: `android/app/google-services.json` (project `ac-appliance-academy-4c187`) is committed; the Gradle plugin is applied only when the file exists |
 

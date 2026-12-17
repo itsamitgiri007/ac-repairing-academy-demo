@@ -20,6 +20,7 @@ part 'academy/admin.dart';
 part 'academy/api.dart';
 part 'academy/catalogue.dart';
 part 'academy/look.dart';
+part 'academy/offline.dart';
 part 'academy/profile.dart';
 part 'academy/service.dart';
 part 'academy/shop.dart';
@@ -137,6 +138,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _confirmPasswordController = TextEditingController();
   final _nameController = TextEditingController();
 
+  final _phoneController = TextEditingController();
   bool _obscurePassword = true;
   bool _isRegistering = false;
   bool _isLoading = false;
@@ -147,6 +149,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     _nameController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -160,9 +163,18 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _submit() async {
     final email = _emailController.text.trim().toLowerCase();
     final password = _passwordController.text;
+    final phone = _phoneController.text.replaceAll(RegExp(r'\D'), '');
 
     if (email.isEmpty || password.isEmpty) {
-      _showMessage('Enter your email address and password.');
+      _showMessage(_isRegistering ? 'Enter your email address and password.' : 'Enter your email or mobile number and password.');
+      return;
+    }
+    if (_isRegistering && !email.contains('@')) {
+      _showMessage('Enter a valid email address.');
+      return;
+    }
+    if (_isRegistering && phone.isNotEmpty && !(phone.length == 10 || (phone.length == 12 && phone.startsWith('91')))) {
+      _showMessage('Enter a 10-digit mobile number, or leave it empty.');
       return;
     }
     if (_isRegistering && password.length < 8) {
@@ -178,7 +190,7 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       if (_isRegistering) {
         await Api.instance
-            .register(email, password, _nameController.text.trim());
+            .register(email, password, _nameController.text.trim(), phone: phone);
       } else {
         await Api.instance.login(email, password);
       }
@@ -293,13 +305,27 @@ class _LoginScreenState extends State<LoginScreen> {
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
-                      autofillHints: const [AutofillHints.email],
-                      decoration: const InputDecoration(
-                        labelText: 'Email address',
-                        prefixIcon: Icon(Icons.email_outlined),
+                      autofillHints: _isRegistering ? const [AutofillHints.email] : const [AutofillHints.username],
+                      decoration: InputDecoration(
+                        labelText: _isRegistering ? 'Email address' : 'Email or mobile number',
+                        prefixIcon: Icon(_isRegistering ? Icons.email_outlined : Icons.person_outline),
                       ),
                     ),
                     const SizedBox(height: 14),
+                    if (_isRegistering) ...[
+                      TextField(
+                        controller: _phoneController,
+                        keyboardType: TextInputType.phone,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.telephoneNumber],
+                        decoration: const InputDecoration(
+                          labelText: 'Mobile number (optional)',
+                          helperText: 'Lets you sign in with your mobile number too',
+                          prefixIcon: Icon(Icons.phone_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     TextField(
                       controller: _passwordController,
                       obscureText: _obscurePassword,
@@ -430,8 +456,6 @@ class _MainShellState extends State<MainShell> {
         _coursesStream = watchCatalogue();
       });
 
-  static const _notesIndex = 3;
-
   void _select(int tab) => setState(() => selected = tab);
 
   @override
@@ -446,8 +470,11 @@ class _MainShellState extends State<MainShell> {
         widget.isAdmin
             ? const _Dest(Icons.admin_panel_settings_outlined, Icons.admin_panel_settings, 'Admin')
             : const _Dest(Icons.storefront_outlined, Icons.storefront, 'Explore'),
-        const _Dest(Icons.description_outlined, Icons.description, 'Notes'),
+        const _Dest(Icons.person_outline, Icons.person, 'Profile'),
       ];
+
+  void _openNotes(BuildContext context) => openPage(context, 'Study notes',
+      StudentLibraryScreen(isAdmin: widget.isAdmin, notesOnly: true, coursesStream: _coursesStream, onRetry: _retryCourses));
 
   Future<void> _signOut() async {
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -507,7 +534,9 @@ class _MainShellState extends State<MainShell> {
           ),
           section('Learn'),
           for (var i = 0; i < tabs.length; i++) item(tabs[i].icon, tabs[i].label, () => _select(i), active: selected == i),
-          if (isAdmin) item(Icons.storefront_outlined, 'Explore (student view)', () => openPage(context, 'Explore courses', const ExploreScreen())),
+          item(Icons.description_outlined, 'Study notes', () => _openNotes(context), sub: 'PDF notes of your courses'),
+          item(Icons.school_outlined, 'Offline training', () => _push(context, const OfflineTrainingScreen()), sub: 'Batches, fees and admission'),
+          if (isAdmin) item(Icons.storefront_outlined, 'Explore (student view)', () => openPage(context, 'Online courses', const ExploreScreen())),
           section(isAdmin ? 'Manage' : 'Account'),
           if (isAdmin) ...[
             item(Icons.receipt_long_outlined, 'Payments to verify', () => _push(context, const MyPaymentsScreen(admin: true))),
@@ -516,7 +545,6 @@ class _MainShellState extends State<MainShell> {
             item(Icons.receipt_long_outlined, 'My payments', () => _push(context, const MyPaymentsScreen())),
             item(Icons.support_agent_outlined, 'Help & support', () => _push(context, const SupportScreen()), sub: 'Ask a question, send a screenshot'),
           ],
-          item(Icons.person_outline, 'My profile', () => _openProfile(context)),
           section('App'),
           ValueListenableBuilder<String>(
             valueListenable: ThemeController.mode,
@@ -570,13 +598,13 @@ class _MainShellState extends State<MainShell> {
         isAdmin: isAdmin,
         onRetry: _retryCourses,
         onCourse: openCourse,
-        onNotes: () => _select(_notesIndex),
+        onNotes: () => _openNotes(context),
         onLibrary: () => _select(1),
-        onExplore: () => isAdmin ? openPage(context, 'Explore courses', const ExploreScreen()) : _select(2),
+        onExplore: () => isAdmin ? openPage(context, 'Online courses', const ExploreScreen()) : _select(2),
       ),
       CoursesScreen(coursesStream: _coursesStream, isAdmin: isAdmin, onRetry: _retryCourses, onCourse: openCourse),
       if (isAdmin) const AdminDashboardScreen() else const ExploreScreen(),
-      StudentLibraryScreen(isAdmin: isAdmin, notesOnly: true, coursesStream: _coursesStream, onRetry: _retryCourses),
+      ProfileScreen(isAdmin: isAdmin, onLibrary: () => _select(1)),
     ];
     final tabs = _tabs;
     final current = selected.clamp(0, pages.length - 1);
@@ -737,7 +765,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: TextStyle(color: blueGrey)),
                 const SizedBox(height: 14),
                 _hero(firstCourse, isAdmin),
-                _sectionTitle(isAdmin ? 'All courses' : 'Continue learning',
+                const OfflineBanner(),
+                _sectionTitle(isAdmin ? 'Online courses' : 'Continue learning',
                     action: mine.isEmpty ? null : 'See all', onAction: widget.onLibrary),
                 if (snapshot.hasError)
                   _RetryNotice(error: snapshot.error, onRetry: widget.onRetry)
@@ -755,7 +784,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       itemBuilder: (_, i) => SizedBox(width: 250, child: CourseCard(course: mine[i], onTap: () => widget.onCourse(mine[i]))),
                     ),
                   ),
-                _sectionTitle(isAdmin ? 'Shop (student view)' : 'Explore courses', action: 'See all', onAction: widget.onExplore),
+                _sectionTitle(isAdmin ? 'Online courses (student view)' : 'Online courses', action: 'See all', onAction: widget.onExplore),
                 FutureBuilder<List<AcademyData>>(
                   future: _catalog,
                   builder: (context, snap) {
@@ -905,7 +934,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 onPressed: firstCourse == null ? widget.onExplore : () => widget.onCourse(firstCourse),
                 style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: brandNavy, visualDensity: VisualDensity.compact),
                 icon: const Icon(Icons.play_arrow_rounded, size: 19),
-                label: Text(firstCourse == null ? 'Explore courses' : 'Continue learning'),
+                label: Text(firstCourse == null ? 'Browse online courses' : 'Continue learning'),
               ),
             ]),
           ),

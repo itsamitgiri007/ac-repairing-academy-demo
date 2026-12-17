@@ -27,6 +27,13 @@ String planLength(int days) {
   return '$days days';
 }
 
+/// " + GST" (or " + 6% GST") after a price when the course charges GST on top.
+String gstNote(AcademyData course) {
+  final g = (course['gstPercent'] as num?)?.toDouble() ?? 0;
+  if (g <= 0) return '';
+  return ' + ${g == g.roundToDouble() ? g.toStringAsFixed(0) : g}% GST';
+}
+
 String shortDate(int ms) {
   const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   final d = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -102,7 +109,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
             await _courses.catchError((_) => <AcademyData>[]);
           },
           child: ListView(padding: const EdgeInsets.all(18), children: [
-            Text('Explore courses', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: navy)),
+            Text('Online courses', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: navy)),
             const SizedBox(height: 4),
             Text('Watch the intro and free lessons, then buy the plan that suits you.',
                 style: TextStyle(color: blueGrey)),
@@ -223,7 +230,7 @@ class ShopTile extends StatelessWidget {
                     if (orig > _catalogueNumber(priceFrom))
                       Text(rupees(orig), style: TextStyle(color: blueGrey, decoration: TextDecoration.lineThrough, fontSize: 11)),
                     const SizedBox(width: 5),
-                    Text('${plans.length > 1 ? 'from ' : ''}${rupees(priceFrom)}',
+                    Text('${plans.length > 1 ? 'from ' : ''}${rupees(priceFrom)}${gstNote(course)}',
                         style: TextStyle(fontWeight: FontWeight.w800, color: okFg, fontSize: 14)),
                   ],
                 ]),
@@ -308,7 +315,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             if (snap.hasError) return Center(child: _RetryNotice(error: snap.error, onRetry: _reload));
             if (!snap.hasData) return const Center(child: CircularProgressIndicator());
             final c = snap.data!['course'] as AcademyData;
-            final curriculum = records(snap.data!, 'curriculum');
+            final (curriculum, groups) = groupByChapter(records(snap.data!, 'chapters'), records(snap.data!, 'curriculum'));
             final previews = curriculum.where((l) => l['preview'] == true && l['hasVideo'] == true).toList();
             final gallery = records(c, 'gallery');
             final plans = records(c, 'plans');
@@ -395,7 +402,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   if (!enrolled && plans.isNotEmpty) ...[
                     const SizedBox(height: 20),
                     _heading('Choose your plan'),
-                    for (final p in plans) _PlanTile(plan: p, disabled: pending, onBuy: () => _buy(c, p)),
+                    for (final p in plans) _PlanTile(plan: p, disabled: pending, onBuy: () => _buy(c, p), gst: gstNote(c)),
                   ],
                   if (!enrolled && plans.isEmpty) ...[
                     const SizedBox(height: 18),
@@ -405,7 +412,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   const SizedBox(height: 20),
                   _heading('Curriculum'),
                   if (curriculum.isEmpty) Text('Lessons are being added.', style: TextStyle(color: blueGrey)),
-                  for (var i = 0; i < curriculum.length; i++)
+                  for (final g in groups) ...[
+                    if (g.chapter != null) ChapterHeader(chapter: g.chapter!, lessons: g.count),
+                  for (var i = g.start; i < g.start + g.count; i++)
                     _CurriculumTile(
                       index: i + 1,
                       lesson: curriculum[i],
@@ -416,6 +425,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                               : null,
                       locked: !enrolled && curriculum[i]['preview'] != true && curriculum[i]['comingSoon'] != true,
                     ),
+                  ],
                   if (label(c, 'policy').isNotEmpty) ...[
                     const SizedBox(height: 20),
                     _heading('Policy'),
@@ -466,7 +476,8 @@ class _PlanTile extends StatelessWidget {
   final AcademyData plan;
   final bool disabled;
   final VoidCallback onBuy;
-  const _PlanTile({required this.plan, required this.disabled, required this.onBuy});
+  final String gst;
+  const _PlanTile({required this.plan, required this.disabled, required this.onBuy, this.gst = ''});
   @override
   Widget build(BuildContext context) {
     final price = _catalogueNumber(plan['price']);
@@ -490,6 +501,7 @@ class _PlanTile extends StatelessWidget {
             const SizedBox(height: 4),
             Row(children: [
               Text(rupees(price), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: okFg)),
+              if (gst.isNotEmpty) Text(gst, style: TextStyle(color: blueGrey, fontSize: 12)),
               if (orig > price) ...[
                 const SizedBox(width: 8),
                 Text(rupees(orig), style: TextStyle(color: blueGrey, decoration: TextDecoration.lineThrough)),
@@ -576,16 +588,145 @@ class _PayScreenState extends State<PayScreen> {
   late final Future<AcademyData> _settings = AcademySettings.load(fresh: true);
   final _ref = TextEditingController();
   final _note = TextEditingController();
+  final _couponCtl = TextEditingController();
+  late final Future<List<AcademyData>> _offers = Api.instance
+      .call('GET', '/api/v1/coupons')
+      .then((o) => records(o, 'coupons'))
+      .catchError((_) => <AcademyData>[]);
+  AcademyData? _quote;
+  String _coupon = '';
+  bool _checking = false;
   File? _proof;
   double? _progress;
 
-  int get _amount => _catalogueNumber(widget.plan['price']);
+  int get _price => _catalogueNumber(widget.plan['price']);
+  double get _gstPct => (widget.course['gstPercent'] as num?)?.toDouble() ?? 0;
+
+  /// What the student pays: the server's quote, or price + GST until it arrives.
+  int get _amount => _quote != null ? _catalogueNumber(_quote!['total']) : _price + (_price * _gstPct / 100).round();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadQuote('');
+  }
+
+  Future<void> _loadQuote(String code) async {
+    setState(() => _checking = true);
+    try {
+      final q = await Api.instance.call('POST', '/api/v1/payments/quote', body: {
+        'courseId': label(widget.course, 'id'),
+        'planId': label(widget.plan, 'id'),
+        if (code.isNotEmpty) 'coupon': code,
+      });
+      if (!mounted) return;
+      setState(() {
+        _quote = q;
+        _coupon = code;
+      });
+      if (code.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Coupon $code applied: ${q['couponPercent']}% off')));
+      }
+    } catch (e) {
+      if (mounted && code.isNotEmpty) showAcademyError(context, e);
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  void _applyCoupon([String? code]) {
+    final c = (code ?? _couponCtl.text).trim().toUpperCase();
+    if (code != null) _couponCtl.text = c;
+    FocusScope.of(context).unfocus();
+    if (c.isEmpty) return;
+    _loadQuote(c);
+  }
+
+  void _removeCoupon() {
+    _couponCtl.clear();
+    _loadQuote('');
+  }
+
+  Widget _couponBox() => FutureBuilder<List<AcademyData>>(
+        future: _offers,
+        builder: (context, snap) {
+          final offers = snap.data ?? const <AcademyData>[];
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_coupon.isEmpty)
+              Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _couponCtl,
+                    textCapitalization: TextCapitalization.characters,
+                    onSubmitted: (_) => _applyCoupon(),
+                    decoration: const InputDecoration(labelText: 'Coupon code', prefixIcon: Icon(Icons.local_offer_outlined)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                OutlinedButton(onPressed: _checking ? null : () => _applyCoupon(), child: const Text('Apply')),
+              ])
+            else
+              Container(
+                padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                decoration: BoxDecoration(color: okBg, borderRadius: BorderRadius.circular(12)),
+                child: Row(children: [
+                  Icon(Icons.check_circle, color: okFg),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('$_coupon applied · ${_quote?['couponPercent'] ?? ''}% off',
+                        style: TextStyle(color: okFg, fontWeight: FontWeight.w700)),
+                  ),
+                  TextButton(onPressed: _checking ? null : _removeCoupon, child: const Text('Remove')),
+                ]),
+              ),
+            if (_coupon.isEmpty && offers.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 6, children: [
+                for (final o in offers)
+                  ActionChip(
+                    avatar: const Icon(Icons.local_offer, size: 16),
+                    label: Text('${label(o, 'code')} · ${o['percent']}% off'),
+                    onPressed: _checking ? null : () => _applyCoupon(label(o, 'code')),
+                  ),
+              ]),
+            ],
+          ]);
+        },
+      );
+
+  Widget _breakdown() {
+    final q = _quote;
+    final discount = _catalogueNumber(q?['discount']);
+    final gst = q != null ? _catalogueNumber(q['gst']) : (_price * _gstPct / 100).round();
+    final pct = q != null ? (q['gstPercent'] as num?)?.toDouble() ?? 0 : _gstPct;
+    String pctText(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+    Widget row(String a, String b, {bool bold = false, Color? color}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            Expanded(child: Text(a, style: TextStyle(fontWeight: bold ? FontWeight.w800 : FontWeight.normal))),
+            Text(b, style: TextStyle(fontWeight: bold ? FontWeight.w800 : FontWeight.w600, fontSize: bold ? 18 : 14, color: color ?? ink)),
+          ]),
+        );
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(16), border: Border.all(color: line)),
+      child: Column(children: [
+        row('Course price', rupees(_price)),
+        if (discount > 0) row('Coupon discount ($_coupon)', '− ${rupees(discount)}', color: okFg),
+        if (gst > 0) row('GST (${pctText(pct)}%)', '+ ${rupees(gst)}'),
+        const Divider(height: 14),
+        row('Total to pay', rupees(_amount), bold: true, color: navy),
+        if (_checking) const LinearProgressIndicator(minHeight: 2),
+      ]),
+    );
+  }
   String get _title => label(widget.course, 'title');
 
   @override
   void dispose() {
     _ref.dispose();
     _note.dispose();
+    _couponCtl.dispose();
     super.dispose();
   }
 
@@ -638,6 +779,7 @@ class _PayScreenState extends State<PayScreen> {
         'upiRef': ref,
         'note': _note.text.trim(),
         'proofUploadId': uploadId,
+        if (_coupon.isNotEmpty) 'coupon': _coupon,
       });
       Analytics.event('payment_proof_sent', {'course': _title, 'value': _amount});
       if (!mounted) return;
@@ -686,6 +828,10 @@ class _PayScreenState extends State<PayScreen> {
                   Text(rupees(_amount), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: navy)),
                 ]),
               ),
+              const SizedBox(height: 12),
+              _couponBox(),
+              const SizedBox(height: 12),
+              _breakdown(),
               const SizedBox(height: 12),
               const ComingSoonTile(
                 icon: Icons.credit_card,
@@ -761,7 +907,7 @@ class _PayScreenState extends State<PayScreen> {
                 const SizedBox(height: 8),
               ],
               FilledButton(
-                onPressed: _progress != null ? null : _submit,
+                onPressed: _progress != null || _checking ? null : _submit,
                 style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
                 child: const Text('I have paid – send for verification', style: TextStyle(fontWeight: FontWeight.bold)),
               ),
@@ -935,6 +1081,14 @@ class _MyPaymentsScreenState extends State<MyPaymentsScreen> {
           ]),
           const SizedBox(height: 4),
           Text('${p['courseTitle']} · ${label(plan, 'name')}', style: const TextStyle(fontWeight: FontWeight.w600)),
+          if (_catalogueNumber(p['discount']) > 0 || _catalogueNumber(p['gst']) > 0)
+            Text(
+                [
+                  'Price ${rupees(p['price'])}',
+                  if (_catalogueNumber(p['discount']) > 0) '− ${rupees(p['discount'])} (${p['coupon']})',
+                  if (_catalogueNumber(p['gst']) > 0) '+ GST ${rupees(p['gst'])}',
+                ].join(' '),
+                style: TextStyle(color: blueGrey, fontSize: 12)),
           if (student != null)
             Text('${student['name']} · ${student['email']}${'${student['phone'] ?? ''}'.isEmpty ? '' : ' · +${student['phone']}'}',
                 style: TextStyle(color: blueGrey, fontSize: 12)),

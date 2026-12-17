@@ -466,6 +466,7 @@ class _AdminCourseContentState extends State<_AdminCourseContent> {
   late Future<AcademyData> _content = _load();
   Future<AcademyData> _load() => Api.instance.call('GET', '/api/v1/courses/$_id');
   void _reload() => setState(() => _content = _load());
+  List<AcademyData> _chapters = const [];
 
   Future<void> _run(Future<void> Function() action) async {
     try {
@@ -480,14 +481,19 @@ class _AdminCourseContentState extends State<_AdminCourseContent> {
     final video = lesson?['video'] as AcademyData?;
     final result = await _editRecord(
       context, lesson == null ? 'Add lesson' : 'Edit lesson',
-      const [
-        _Field('title', 'Lesson title'),
-        _Field('description', 'Description', required: false, lines: 3),
-        _Field('duration', 'Duration (e.g. 12 min)', required: false),
-        _Field('order', 'Display order', number: true),
+      [
+        const _Field('title', 'Lesson title'),
+        const _Field('description', 'Description', required: false, lines: 3),
+        if (_chapters.isNotEmpty)
+          _Field('chapterId', 'Chapter', required: false, choices: {
+            '': 'No chapter (directly in the course)',
+            for (final c in _chapters) label(c, 'id'): label(c, 'title', 'Chapter'),
+          }),
+        const _Field('duration', 'Duration (e.g. 12 min)', required: false),
+        const _Field('order', 'Display order', number: true),
       ],
       const {'published': 'Published (visible to enrolled students)'},
-      lesson ?? const {'order': 0, 'published': false},
+      {...(lesson ?? const {'order': 0, 'published': false}), 'chapterId': label(lesson ?? const {}, 'chapterId')},
       file: _videoSpec,
       currentFile: video == null ? null : label(video, 'fileName', 'video'),
     );
@@ -561,8 +567,11 @@ class _AdminCourseContentState extends State<_AdminCourseContent> {
                 return Center(child: _RetryNotice(error: snap.error, onRetry: _reload));
               }
               if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+              _chapters = records(snap.data!, 'chapters').toList()..sort(_byOrder);
               final lessons = records(snap.data!, 'lessons');
               final notes = records(snap.data!, 'notes');
+              String chapterTitle(AcademyData l) =>
+                  label(_chapters.firstWhere((c) => c['id'] == l['chapterId'], orElse: () => {}), 'title');
               String lessonTitle(String id) =>
                   id.isEmpty ? 'Whole course' : label(lessons.firstWhere((l) => l['id'] == id, orElse: () => {}), 'title', 'Removed lesson');
               return TabBarView(children: [
@@ -577,7 +586,8 @@ class _AdminCourseContentState extends State<_AdminCourseContent> {
                           leading: Icon(l['hasVideo'] == true ? Icons.play_circle_outline : Icons.videocam_off_outlined,
                               color: l['hasVideo'] == true ? blue : Colors.orange),
                           title: Text(label(l, 'title')),
-                          subtitle: Text('${l['published'] == true ? 'Published' : 'Draft'}'
+                          subtitle: Text('${chapterTitle(l).isEmpty ? '' : '📁 ${chapterTitle(l)} · '}'
+                              '${l['published'] == true ? 'Published' : 'Draft'}'
                               '${l['hasVideo'] == true ? '' : ' · no video yet'}'),
                           onTap: l['hasVideo'] == true
                               ? () => Navigator.of(context).push(MaterialPageRoute<void>(

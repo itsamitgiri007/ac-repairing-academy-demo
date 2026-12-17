@@ -96,13 +96,14 @@ class Api {
     }
   }
 
-  Future<void> login(String email, String password) async =>
+  /// [login] is an email address or a mobile number (the server accepts both).
+  Future<void> login(String login, String password) async =>
       _adopt(await _send('POST', '/api/v1/auth/login',
-          body: {'email': email, 'password': password}, auth: false));
+          body: {'email': login, 'password': password}, auth: false));
 
-  Future<void> register(String email, String password, String name) async =>
+  Future<void> register(String email, String password, String name, {String phone = ''}) async =>
       _adopt(await _send('POST', '/api/v1/auth/register',
-          body: {'email': email, 'password': password, 'name': name},
+          body: {'email': email, 'password': password, 'name': name, if (phone.isNotEmpty) 'phone': phone},
           auth: false));
 
   /// Emails a 6-digit code to set a new password (same answer for unknown emails).

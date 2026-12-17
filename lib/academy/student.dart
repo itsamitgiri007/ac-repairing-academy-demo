@@ -7,6 +7,62 @@ int _byOrder(AcademyData a, AcademyData b) {
   return order == 0 ? label(a, 'title').compareTo(label(b, 'title')) : order;
 }
 
+/// A run of lessons shown under one heading: [chapter] null = lessons placed
+/// directly in the course (no chapter).
+typedef LessonGroup = ({AcademyData? chapter, int start, int count});
+
+/// Puts [lessons] in display order (course-level lessons first, then each
+/// chapter by its order) and returns the groups as index ranges into that
+/// list, so numbering and "next lesson" in the player follow what is shown.
+(List<AcademyData>, List<LessonGroup>) groupByChapter(List<AcademyData> chapters, List<AcademyData> lessons) {
+  final chs = chapters.toList()..sort(_byOrder);
+  final known = {for (final c in chs) label(c, 'id')};
+  String cid(AcademyData l) => known.contains(label(l, 'chapterId')) ? label(l, 'chapterId') : '';
+  final out = <AcademyData>[];
+  final groups = <LessonGroup>[];
+  final direct = lessons.where((l) => cid(l).isEmpty).toList();
+  if (direct.isNotEmpty) {
+    groups.add((chapter: null, start: 0, count: direct.length));
+    out.addAll(direct);
+  }
+  for (final c in chs) {
+    final ls = lessons.where((l) => cid(l) == label(c, 'id')).toList();
+    groups.add((chapter: c, start: out.length, count: ls.length));
+    out.addAll(ls);
+  }
+  return (out, groups);
+}
+
+/// Chapter heading: folder icon, title, lesson count and description.
+class ChapterHeader extends StatelessWidget {
+  final AcademyData chapter;
+  final int lessons;
+  const ChapterHeader({super.key, required this.chapter, required this.lessons});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: paleBlue, borderRadius: BorderRadius.circular(12)),
+            child: Icon(Icons.folder_outlined, color: blue, size: 22),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label(chapter, 'title', 'Chapter'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: ink)),
+              Text('$lessons lesson${lessons == 1 ? '' : 's'}', style: TextStyle(color: blue, fontSize: 12, fontWeight: FontWeight.w700)),
+              if (label(chapter, 'description').isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(label(chapter, 'description'), style: TextStyle(color: blueGrey, fontSize: 13)),
+                ),
+            ]),
+          ),
+        ]),
+      );
+}
+
 /// Notes tab (notesOnly) and "My learning": the student's courses.
 class StudentLibraryScreen extends StatelessWidget {
   final bool notesOnly, isAdmin;
@@ -126,7 +182,7 @@ class _StudentCourseScreenState extends State<StudentCourseScreen> {
             }
             if (!snapshot.hasData) return const LinearProgressIndicator();
             final data = snapshot.data!;
-            final lessons = records(data, 'lessons').toList()..sort(_byOrder);
+            final (lessons, groups) = groupByChapter(records(data, 'chapters'), records(data, 'lessons').toList()..sort(_byOrder));
             final notes = records(data, 'notes').toList()..sort(_byOrder);
             final enrolled = data['enrolled'] == true;
             final lessonIds = {for (final l in lessons) l['id']};
@@ -162,27 +218,30 @@ class _StudentCourseScreenState extends State<StudentCourseScreen> {
                     child: Text('You no longer have access to this course. Open Explore to renew, or contact the academy.',
                         style: TextStyle(color: warnFg, fontWeight: FontWeight.w600)),
                   ),
-                if (widget.notesOnly) ..._notesView(lessons, notes, general, notesOf) else ..._lessonsView(lessons, notes, general, notesOf, enrolled),
+                if (widget.notesOnly) ..._notesView(lessons, notes, general, notesOf) else ..._lessonsView(lessons, groups, notes, general, notesOf, enrolled),
               ])),
             ]);
           },
         ),
       );
 
-  List<Widget> _lessonsView(List<AcademyData> lessons, List<AcademyData> notes, List<AcademyData> general,
+  List<Widget> _lessonsView(List<AcademyData> lessons, List<LessonGroup> groups, List<AcademyData> notes, List<AcademyData> general,
           List<AcademyData> Function(AcademyData) notesOf, bool enrolled) =>
       [
         Text('Lessons', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: ink)),
         const SizedBox(height: 8),
         if (lessons.isEmpty) Text('No lessons are available yet.', style: TextStyle(color: blueGrey)),
-        for (var i = 0; i < lessons.length; i++)
-          _LessonCard(
-            index: i + 1,
-            lesson: lessons[i],
-            notes: enrolled ? notesOf(lessons[i]) : const [],
-            onPlay: () => _play(lessons, notes, i),
-            onNote: _openNote,
-          ),
+        for (final g in groups) ...[
+          if (g.chapter != null) ChapterHeader(chapter: g.chapter!, lessons: g.count),
+          for (var i = g.start; i < g.start + g.count; i++)
+            _LessonCard(
+              index: i + 1,
+              lesson: lessons[i],
+              notes: enrolled ? notesOf(lessons[i]) : const [],
+              onPlay: () => _play(lessons, notes, i),
+              onNote: _openNote,
+            ),
+        ],
         if (enrolled && general.isNotEmpty) ...[
           const SizedBox(height: 14),
           Text('Course notes', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: ink)),
