@@ -32,11 +32,11 @@ Everything Google Play asks for, and where it is in this project.
 |---|---|---|---|
 | Personal info → Name | Yes | Required | Account management, app functionality |
 | Personal info → Email address | Yes | Required | Account management, app functionality, communications (password codes) |
-| Personal info → Phone number | Yes | Optional | App functionality, communications (support / payment follow-up) |
-| Personal info → Address (city, state only) | Yes | Optional | App functionality |
+| Personal info → Phone number | Yes | Optional | App functionality (sign-in with mobile number, offline admission form), communications (support / payment follow-up) |
+| Personal info → Address (city, state only) | Yes | Optional | App functionality (profile, offline admission form) |
 | Personal info → User IDs | Yes | Required | Account management |
 | Financial info → Purchase history | Yes | Required for buying | App functionality (course access) |
-| Financial info → Other (UPI transaction reference) | Yes | Required for buying | Fraud prevention, app functionality |
+| Financial info → Other (UPI transaction reference) | Yes | Required for buying | Fraud prevention, app functionality (course payments, offline admission booking) |
 | Photos | Yes | Optional | App functionality (profile photo, payment screenshot, support attachments) |
 | Files and docs | Yes | Optional | App functionality (PDF support attachments) |
 | Messages → Other in-app messages | Yes | Optional | Customer support |
