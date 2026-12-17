@@ -87,7 +87,7 @@ Guide for developers and AI coding tools. Read this first.
 
 | What | Where |
 |---|---|
-| API URL | `--dart-define=API_BASE_URL=...`, default `https://ac.bairasi.com` in `api.dart` |
+| API URL | `--dart-define=API_BASE_URL=...`, default `https://api.rkhomeappliancestraininginstitute.com` in `api.dart` (since 1.9.0; apps ≤ 1.8.0 still use `ac.bairasi.com`, keep that domain on the backend until nobody uses them) |
 | Package id | `com.bairasi.acacademy` (`android/app/build.gradle.kts`). **Never change after release.** |
 | Version | `pubspec.yaml` `version: 1.9.0+11`; the `+N` is the versionCode used by the update check |
 | Google sign-in | no app config: the Web client id comes from the server (`GOOGLE_CLIENT_IDS`). Console steps: [GOOGLE_SETUP.md](GOOGLE_SETUP.md) |

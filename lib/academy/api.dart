@@ -3,7 +3,7 @@ part of '../main.dart';
 /// Backend address. Override per build when the domain changes:
 ///   flutter build apk --dart-define=API_BASE_URL=https://api.example.com
 const apiBaseUrl =
-    String.fromEnvironment('API_BASE_URL', defaultValue: 'https://ac.bairasi.com');
+    String.fromEnvironment('API_BASE_URL', defaultValue: 'https://api.rkhomeappliancestraininginstitute.com');
 
 /// When true (default) the app only trusts the root CAs bundled in
 /// assets/certs/api_roots.pem for the API (Let's Encrypt ISRG X1/X2 today), so
