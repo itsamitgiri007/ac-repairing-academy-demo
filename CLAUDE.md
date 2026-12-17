@@ -4,7 +4,7 @@ Guide for developers and AI coding tools. Read this first.
 
 - **Client:** RK Home Appliances, Meerut.
 - **App:** a students-and-admin Android app for AC repair courses.
-- **Backend:** a separate Go repo, `vishalboii/ac-repairing-academy-backend`, with its own `CLAUDE.md`:
+- **Backend:** a separate Go repo, `itsamitgiri007/ac-repairing-academy-backend`, with its own `CLAUDE.md`:
   - REST API on Coolify
   - MongoDB Atlas
   - private Cloudflare R2 bucket for videos, PDFs and APKs
@@ -213,3 +213,12 @@ The backend has its own end-to-end test.
 Built by **Six Sigma Digital**, Meerut — https://sixsigmadigital.in/ · contact https://sixsigmadigital.in/contact/ ·
 +91 7900723050 · info.sixsigmadigital@gmail.com. Keep the small credit line: app `AgencyCredit` (login, Profile, About),
 portal footer (`web/admin/index.html`), website footer (`.credit`). Change the details in one place per repo if they change.
+
+## Repositories (since 2026-12-17)
+The production team's repos are the **only** main repos; Coolify (coolify.sixsigmadigital.in, project "production")
+builds from them through the itsamitgiri007 GitHub app:
+- backend `itsamitgiri007/ac-repairing-academy-backend` (`master`) → api.rkhomeappliancestraininginstitute.com
+- website `itsamitgiri007/ac-repairing-academy-frontend` (`main`) → rkhomeappliancestraininginstitute.com
+- app `itsamitgiri007/ac-repairing-academy-demo` (`master`, built locally, APK uploaded in the portal)
+`vishalboii/ac-repairing-academy-backend` / `-frontend` are an **archive** (local remote name `archive`); never push new work there,
+and never fork again — forks do not update by themselves, so production silently stays on old code.
