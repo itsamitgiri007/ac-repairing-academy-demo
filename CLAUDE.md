@@ -28,6 +28,7 @@ Guide for developers and AI coding tools. Read this first.
 | `lib/academy/offline.dart` | **Offline training**: home `OfflineBanner` ("Want to Join Offline Classes?", hidden when switched off in the portal), `OfflineTrainingScreen` (intro, centre video tour, photos, programme, courses + batches, fees, stay & food, terms, my admissions), `AdmissionFormScreen`, `AdmissionScreen` (UPI pay + proof, status, receipt `RKA-…`, cancel) |
 | `lib/academy/support.dart` | Help & support: conversations with attachments (≤ 3 images/PDFs, 5 MB), same screens as the admin inbox |
 | `lib/academy/profile.dart` | Google sign-in (`GoogleAuth`, button), onboarding / edit profile form (`ProfileForm`), `Analytics` (Firebase if configured + install ping), `openExternal`/WhatsApp links |
+| `lib/academy/look.dart` → `AgencyCredit` | "Designed & developed by Six Sigma Digital" (login, Profile, About), opens the agency contact page |
 | `lib/academy/update.dart` | "Check for updates": asks the API, downloads the APK, opens the Android installer (or the Play Store) |
 | `android/app/src/main/kotlin/com/bairasi/acacademy/MainActivity.kt` | `FLAG_SECURE` (blocks screenshots and screen recording), PDF renderer channel `ac_repairing_academy/pdf`, update channel `ac_repairing_academy/update` |
 
@@ -55,7 +56,7 @@ Guide for developers and AI coding tools. Read this first.
   (`openLegal`) and **Delete my account** (`deleteMyAccount`, students only). Pages live on the backend. See [PLAY_STORE.md](PLAY_STORE.md).
 - **Coming soon:** `ComingSoonTile` on the UPI pay screen (Razorpay) and in Profile (Play Store), plus a list in About. Remove them when those launch.
 - **Profile photo:** tap the avatar in Profile; `compressAvatar` makes a 256 px JPEG (~20 KB, `package:image`, off the UI thread) before upload.
-- **Sharing the app:** send `https://ac.bairasi.com/download` (always the newest published APK). Everyone who installed it gets later releases through the in-app update prompt, as long as every APK is signed with the same release key and has a higher `+N`.
+- **Sharing the app:** send `https://api.rkhomeappliancestraininginstitute.com/download` (always the newest published APK). Everyone who installed it gets later releases through the in-app update prompt, as long as every APK is signed with the same release key and has a higher `+N`.
 - **Player:** speeds 0.5–3× plus a custom slider; skip step 5/10/15/30 s (settings sheet) and double-tap left/right; auto-rotate (turn sideways → full screen) can be switched off; all saved on the device.
   - Seeking/start delay depended on the file: the server now re-packs uploads with ffmpeg faststart (see the backend CLAUDE.md).
 - Admins can upload from the app **or** the web portal. Both use the same API.
@@ -89,7 +90,7 @@ Guide for developers and AI coding tools. Read this first.
 |---|---|
 | API URL | `--dart-define=API_BASE_URL=...`, default `https://api.rkhomeappliancestraininginstitute.com` in `api.dart` (since 1.9.0; apps ≤ 1.8.0 still use `ac.bairasi.com`, keep that domain on the backend until nobody uses them) |
 | Package id | `com.bairasi.acacademy` (`android/app/build.gradle.kts`). **Never change after release.** |
-| Version | `pubspec.yaml` `version: 1.9.0+11`; the `+N` is the versionCode used by the update check |
+| Version | `pubspec.yaml` `version: 1.9.1+12`; the `+N` is the versionCode used by the update check |
 | Google sign-in | no app config: the Web client id comes from the server (`GOOGLE_CLIENT_IDS`). Console steps: [GOOGLE_SETUP.md](GOOGLE_SETUP.md) |
 | Firebase Analytics | on: `android/app/google-services.json` (project `ac-appliance-academy-4c187`) is committed; the Gradle plugin is applied only when the file exists |
 
@@ -187,3 +188,28 @@ Still open from this session:
 - rupee formatting, plan lengths, onboarding fields and upload content types
 
 The backend has its own end-to-end test.
+
+## Production state after the move (2026-12-17) — read before touching infra
+- **API + portal:** `https://api.rkhomeappliancestraininginstitute.com` (Cloudflare DNS, Coolify at coolify.repeatermock.com).
+  `ac.bairasi.com` is being retired by the production team: app ≤ 1.8.0 only knows that domain, so testers install 1.9.0 by hand.
+- **Website:** `https://rkhomeappliancestraininginstitute.com` (repo `ac-repairing-academy-frontend`, `API_URL` = the API above).
+- **R2:** company Cloudflare account `a9ffeb8a…`, bucket `rk-home-appliances` in the **EU jurisdiction** → `R2_JURISDICTION=eu`
+  (endpoint `<account>.eu.r2.cloudflarestorage.com`). All 74 objects were copied with `cmd/r2copy` and verified; the old bucket
+  (account `680055…`) has been deleted. Only the company team can log in to that Cloudflare account.
+- **R2 CORS gotcha (cost hours):** an AllowedOrigin with a trailing slash (`https://api…com/`) never matches — browsers send the
+  origin without it — and the portal only says "Network error while uploading". Test from a terminal:
+  `curl -X OPTIONS "<bucket-url>/x" -H "Origin: https://api.rkhomeappliancestraininginstitute.com" -H "Access-Control-Request-Method: PUT"`
+  → 204 = OK, 403 = origin not allowed.
+- **Resend:** domain `rkhomeappliancestraininginstitute.com` verified; `MAIL_FROM=RK Home Appliances <no-reply@rkhomeappliancestraininginstitute.com>`.
+- **Google sign-in:** both origins (`ac.bairasi.com`, `api.rkhomeappliancestraininginstitute.com`) are in the Web client's JS origins.
+- **Local DNS:** the developer's Jio router (192.168.29.1) failed to resolve the new domain at first; use Chrome secure DNS / 1.1.1.1.
+- **New VPS** (Contabo Cloud VPS 6, 207.180.203.204, region **EU** — not India as planned, so DB queries to Mumbai stay ~140 ms):
+  no SSH key yet, root password only. Plan: one SSH key per device (PC, laptop, SSD) in `authorized_keys`, a separate sudo user
+  for the second person (not a shared UID-0 account), then disable password + root SSH login and firewall 80/443 to Cloudflare IPs.
+- **Still open:** rotate every secret that was pasted in chat (R2 token, Resend key, Atlas password, `JWT_SECRET`, VPS root
+  password); Cloudflare SSL **Full (strict)**; offline-training content, GST ticks and coupons in the portal; Razorpay; Play Store.
+
+## Developer credit (agency branding)
+Built by **Six Sigma Digital**, Meerut — https://sixsigmadigital.in/ · contact https://sixsigmadigital.in/contact/ ·
++91 7900723050 · info.sixsigmadigital@gmail.com. Keep the small credit line: app `AgencyCredit` (login, Profile, About),
+portal footer (`web/admin/index.html`), website footer (`.credit`). Change the details in one place per repo if they change.

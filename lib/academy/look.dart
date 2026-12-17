@@ -451,6 +451,36 @@ class LegalConsent extends StatelessWidget {
   }
 }
 
+/// Developer credit: the agency that built the app. Tapping opens its contact page.
+const agencyName = 'Six Sigma Digital';
+const agencyContactUrl = 'https://sixsigmadigital.in/contact/';
+const agencyPhone = '+91 7900723050';
+
+class AgencyCredit extends StatelessWidget {
+  final bool detailed;
+  const AgencyCredit({super.key, this.detailed = false});
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(color: blueGrey, fontSize: 12);
+    return InkWell(
+      onTap: () => openExternal(Uri.parse(agencyContactUrl)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text.rich(
+            TextSpan(style: style, children: [
+              const TextSpan(text: 'Designed & developed by '),
+              TextSpan(text: agencyName, style: TextStyle(color: blue, fontWeight: FontWeight.w700, decoration: TextDecoration.underline)),
+            ]),
+            textAlign: TextAlign.center,
+          ),
+          if (detailed) Text('Want an app or website like this? Call $agencyPhone', style: style, textAlign: TextAlign.center),
+        ]),
+      ),
+    );
+  }
+}
+
 /// Permanently deletes the student's account after a clear confirmation.
 Future<void> deleteMyAccount(BuildContext context) async {
   final user = Api.instance.session.value;

@@ -412,6 +412,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 8),
                     const LegalConsent(),
+                    const SizedBox(height: 12),
+                    const AgencyCredit(),
                   ],
                 ),
               ),
@@ -585,6 +587,8 @@ class _MainShellState extends State<MainShell> {
         SizedBox(height: 6),
         Text('• Google Play Store app: install and update from the Play Store.'),
         Text('• Instant online payment (Razorpay): cards, net banking, UPI apps.'),
+        SizedBox(height: 14),
+        AgencyCredit(detailed: true),
       ],
     );
   }
@@ -1229,6 +1233,8 @@ class ProfileScreen extends StatelessWidget {
             label: const Text('Delete my account'),
           ),
         ],
+        const SizedBox(height: 16),
+        const Center(child: AgencyCredit(detailed: true)),
       ])),
     ]);
   }
